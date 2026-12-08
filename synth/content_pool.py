@@ -102,6 +102,28 @@ BOOKMARK_ITEMS = [
     "测速工具", "网盘", "文档库", "内网入口",
 ]
 
+CHANNEL_NAMES = [
+    "general", "engineering", "announcements", "dev-ops", "incidents",
+    "releases", "design-review", "random", "security-audit", "backend",
+    "frontend", "model-weights", "bug-reports", "q4-roadmap", "voice-lobby",
+    "private-ops", "customer-support", "infra-alerts", "daily-standup",
+]
+
+MEDIA_TRACKS = [
+    ("Neon Drift", "Synth Studio", "3:42"),
+    ("Rainy Window", "Lo-Fi Lab", "2:54"),
+    ("Focus Mode", "Ambient Tape", "4:18"),
+    ("Night Highway", "Analog Wave", "3:59"),
+    ("Quiet Library", "Piano Works", "3:15"),
+    ("Ocean Static", "Deep Sleep", "5:02"),
+    ("Solar Echo", "Modular Drift", "4:11"),
+    ("City Lights", "Midnight Bus", "3:28"),
+    ("Cloud Walk", "Soft Keys", "2:47"),
+    ("After Hours", "Mono Signal", "4:35"),
+    ("Horizon Line", "Vesper", "3:50"),
+    ("Warm Vinyl", "Beat Loop", "3:06"),
+]
+
 GROUP_MEMBERS = [
     ("林知远", "群主", "#d97706"),
     ("陈默-Dev", "管理员", "#2563eb"),

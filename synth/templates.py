@@ -1,8 +1,21 @@
-"""v2 Composable UI templates supporting multi-window desktop composites & targeted hard negatives.
+"""v3 Composable UI templates covering all red-team failure modes & multi-window composites.
 
-Every app builder returns a self-contained HTML subtree scoped via CSS custom properties,
-so multiple apps with independent dark/light themes can be layered on one desktop canvas
-with realistic overlap, shadows, titlebars, and occlusion-aware YOLO ground truth.
+Positive builders:
+- AI Workspace (Projects + Conversations, left/right, dark/light, borderless variants)
+- IM Desktop (QQ/WeChat/Feishu, rich avatars, right member list, embedded chat mini-cards)
+- Channel Workspace (Slack/Discord branded purple/teal/charcoal `# channel` + DMs/Members)
+- IDE Workspace (left OR right flipped `project_tree` Explorer + optional AI history)
+- Browser Vertical Tabs (Edge/Arc vertical tabs + bookmark bar + web card/docs/chat)
+- Browser Horizontal Tabs (Chrome/Firefox classic top multi-tab strip + bookmark bar)
+
+Hard-negative builders (ZERO data-privacy-class):
+- Web search/analytics white card (IPQS lookalike)
+- Narrow 50px icon rail app (Colab/DevTools lookalike)
+- App nav menu (Clash/Settings lookalike)
+- GitHub repo / Issues feed / Table / File Explorer
+- Terminal console
+- Music / media player (left playlist / queue + playback transport bar)
+- Design / 3D inspector (left LAYERS/OUTLINER + canvas + right PROPERTIES)
 """
 
 from __future__ import annotations
@@ -15,17 +28,18 @@ from .content_pool import (
     APP_NAV_MENUS,
     BOOKMARK_ITEMS,
     BROWSER_TAB_TITLES,
+    CHANNEL_NAMES,
     CODE_SNIPPETS,
     DOCS_NAV_SECTIONS,
     GROUP_MEMBERS,
     IDE_FILES,
     IM_CONTACTS,
+    MEDIA_TRACKS,
     PROJECT_NAMES,
     REL_TIMESTAMPS,
     sample_conversation_titles,
 )
 
-# Monochrome inline SVG icons matching real apps
 ICO_FOLDER = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.8 4.2A1.2 1.2 0 0 1 3 3h3l1.4 1.5H13a1.2 1.2 0 0 1 1.2 1.2v6.1A1.2 1.2 0 0 1 13 13H3a1.2 1.2 0 0 1-1.2-1.2V4.2Z"/></svg>'
 ICO_FILE = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5.2L12.5 5.3V13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z"/><path d="M9 2v3.5h3.5"/></svg>'
 ICO_GEAR = '<svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1"/></svg>'
@@ -73,6 +87,14 @@ THEMES: tuple[Theme, ...] = (
 DARK_THEMES = THEMES[:8]
 LIGHT_THEMES = THEMES[8:]
 
+BRANDED_SIDEBAR_PALETTES = [
+    ("#3f0e40", "#350d36", "#522653", "#e2d4e3", "#bcabbc", "#ffffff", "#1d1c1d"),  # Slack aubergine + white main
+    ("#1b2836", "#141f2a", "#2b3e52", "#d8e4f0", "#8da6bf", "#ffffff", "#1f2937"),  # Slack blue + white main
+    ("#123b38", "#0c2c29", "#1d524e", "#d2ecea", "#8ab9b5", "#f8fafc", "#111827"),  # Teal + light main
+    ("#2b2d31", "#1e1f22", "#3f4147", "#b5bac1", "#949ba4", "#313338", "#f2f3f5"),  # Discord dark
+    ("#1f2228", "#16181d", "#2c313a", "#c9d1d9", "#8b949e", "#242830", "#e6edf3"),  # Mattermost dark
+]
+
 AVATAR_PALETTES = [
     ("#3b82f6", "#93c5fd"), ("#10b981", "#6ee7b7"), ("#f59e0b", "#fde68a"),
     ("#ef4444", "#fca5a5"), ("#8b5cf6", "#c4b5fd"), ("#ec4899", "#f9a8d4"),
@@ -97,7 +119,6 @@ def _theme_vars(t: Theme, font_size: int) -> str:
 
 
 def _rich_avatar(rng: random.Random, seed_idx: int, label: str, size: int = 36, radius: str = "50%") -> str:
-    """Multi-tone geometric/gradient avatar closer to real user profile photos than flat letters."""
     c1, c2 = AVATAR_PALETTES[seed_idx % len(AVATAR_PALETTES)]
     style = rng.choice(["grad_initial", "duo_circles", "rings"])
     if style == "duo_circles":
@@ -127,7 +148,7 @@ def _rich_avatar(rng: random.Random, seed_idx: int, label: str, size: int = 36, 
 
 def _favicon_dot(idx: int) -> str:
     c1, _ = AVATAR_PALETTES[idx % len(AVATAR_PALETTES)]
-    return f'<span style="width:12px;height:12px;min-width:12px;border-radius:3px;background:{c1};display:inline-block"></span>'
+    return f'<span style="width:12px;height:12px;min-width:12px;border-radius:3px;background:{c1};display:inline-block;flex-shrink:0"></span>'
 
 
 SHARED_CSS = """
@@ -207,15 +228,16 @@ pre {
 
 
 # ---------------------------------------------------------------------------
-# POSITIVE APP BUILDERS
+# POSITIVE APP BUILDERS (6 distinct families)
 # ---------------------------------------------------------------------------
 
 def build_ai_workspace(rng: random.Random) -> tuple[str, Theme, str]:
     t = rng.choice(THEMES[:10])
     sw = rng.randint(230, 330)
     lang = rng.choice(["mixed", "en", "zh"])
-    show_proj = rng.random() < 0.65
-    rtl = " rtl" if rng.random() < 0.14 else ""
+    show_proj = rng.random() < 0.60
+    borderless = rng.random() < 0.25
+    rtl = " rtl" if rng.random() < 0.16 else ""
 
     proj_html = ""
     if show_proj:
@@ -239,8 +261,9 @@ def build_ai_workspace(rng: random.Random) -> tuple[str, Theme, str]:
         for i, c in enumerate(chats)
     )
     srch = f'<div class="box">{ICO_SEARCH}<span>Search...</span></div>' if rng.random() < 0.45 else ""
+    border_style = "border:none;" if borderless else ""
     body = f'''<div class="win-body{rtl}">
-      <aside class="side" style="width:{sw}px;min-width:{sw}px;padding:10px 9px;gap:8px">
+      <aside class="side" style="width:{sw}px;min-width:{sw}px;padding:10px 9px;gap:8px;{border_style}">
         {srch}{proj_html}
         <div style="flex:1;overflow:hidden" data-privacy-class="chat_sidebar">
           <div class="sh"><span>{rng.choice(["Conversations","Recent Chats","历史会话"])}</span>{ICO_PLUS}</div>
@@ -251,7 +274,7 @@ def build_ai_workspace(rng: random.Random) -> tuple[str, Theme, str]:
       </aside>
       <main class="main" style="padding:18px 28px;gap:14px">
         <div class="hdr" style="padding:0 0 10px;height:auto"><span>{html.escape(chats[ac])}</span><span style="color:var(--tm)">Local-Model</span></div>
-        <div style="align-self:flex-end;background:var(--ba);padding:10px 14px;border-radius:12px">帮我检查多窗口遮挡时的标注框裁剪逻辑。</div>
+        <div style="align-self:flex-end;background:var(--ba);padding:10px 14px;border-radius:12px">Check occlusion-aware bounding box clipping across overlapping windows.</div>
         <pre>{html.escape(rng.choice(CODE_SNIPPETS))}</pre>
         <div class="box" style="margin-top:auto;justify-content:space-between"><span>Ask anything...</span><span>↵</span></div>
       </main>
@@ -259,13 +282,41 @@ def build_ai_workspace(rng: random.Random) -> tuple[str, Theme, str]:
     return body, t, "AI Workspace"
 
 
+def _embedded_chat_mini_image(rng: random.Random) -> str:
+    """Miniature monitoring/IP-speedtest/status card sent INSIDE a chat bubble (UNLABELED hard negative inside positive IM!)."""
+    dark = rng.random() < 0.75
+    bg = "#11151b" if dark else "#f8fafc"
+    card = "#181d25" if dark else "#ffffff"
+    bd = "#2a313d" if dark else "#e2e8f0"
+    tx = "#e5e7eb" if dark else "#111827"
+    sub = "#9ca3af" if dark else "#64748b"
+    items = [("ChatGPT", "Native", "#10b981"), ("Claude", "Unlocked", "#10b981"), ("Netflix", "Originals", "#f59e0b"), ("Disney+", "Native", "#10b981"), ("TikTok", "US", "#3b82f6"), ("Spotify", "OK", "#10b981")]
+    col_rows = "".join(
+        f'<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0;font-size:10px;border-bottom:1px solid {bd}">'
+        f'<span style="display:flex;align-items:center;gap:4px;color:{sub}"><span style="width:7px;height:7px;border-radius:50%;background:{c}"></span>{k}</span>'
+        f'<span style="color:{c};font-weight:600">{v}</span></div>'
+        for k, v, c in items
+    )
+    return f'''<div style="align-self:flex-end;background:{bg};color:{tx};border:1px solid {bd};border-radius:10px;padding:10px;width:390px;max-width:85%">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:11px;font-weight:700">
+        <span>198.51.100.{rng.randint(10, 240)} · Quality Report</span>
+        <span style="background:#10b981;color:#fff;padding:1px 7px;border-radius:99px;font-size:10px">Score {rng.randint(85, 99)}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div style="background:{card};border:1px solid {bd};border-radius:6px;padding:6px 8px">{col_rows}</div>
+        <div style="background:{card};border:1px solid {bd};border-radius:6px;padding:6px 8px">{col_rows}</div>
+      </div>
+    </div>'''
+
+
 def build_im_desktop(rng: random.Random) -> tuple[str, Theme, str]:
-    """QQ NT / WeChat / Discord / Feishu style with optional right-hand group member list."""
+    """QQ NT / WeChat / Feishu style with optional right member list AND embedded chat mini-images."""
     t = rng.choice([THEMES[4], THEMES[0], THEMES[10], THEMES[11], THEMES[7], THEMES[8]])
     lw = rng.randint(220, 290)
     show_rail = rng.random() < 0.85
     show_members = rng.random() < 0.55
-    rad = rng.choice(["50%", "8px"])
+    embed_mini = rng.random() < 0.55
+    rad = rng.choice(["50%", "8px", "4px"])
     contacts = rng.sample(IM_CONTACTS, k=len(IM_CONTACTS))
     ac = rng.randint(0, 4)
 
@@ -283,10 +334,7 @@ def build_im_desktop(rng: random.Random) -> tuple[str, Theme, str]:
         )
 
     rail = (
-        f'<nav class="rail">'
-        f'{_rich_avatar(rng, 2, "U", size=30, radius="50%")}'
-        f'{ICO_CHAT}{ICO_LIST}{ICO_FOLDER}{ICO_GEAR}'
-        f"</nav>"
+        f'<nav class="rail">{_rich_avatar(rng, 2, "U", size=30, radius="50%")}{ICO_CHAT}{ICO_LIST}{ICO_FOLDER}{ICO_GEAR}</nav>'
         if show_rail
         else ""
     )
@@ -302,7 +350,7 @@ def build_im_desktop(rng: random.Random) -> tuple[str, Theme, str]:
         members_html = f'''<aside class="side" style="width:{mw}px;min-width:{mw}px;border-right:none">
           <div style="padding:12px;border-bottom:1px solid var(--bd)">
             <div style="font-weight:600;margin-bottom:6px">群公告</div>
-            <div style="color:var(--t2);font-size:.86em;line-height:1.45">本周五下午进行版本发布评审，请提前更新测试报告。</div>
+            <div style="color:var(--t2);font-size:.86em;line-height:1.45">Release review scheduled for Friday 15:00.</div>
           </div>
           <div style="flex:1;overflow:hidden;padding-top:6px" data-privacy-class="contact_list">
             <div class="sh"><span>群聊成员 293</span>{ICO_SEARCH}</div>
@@ -310,6 +358,7 @@ def build_im_desktop(rng: random.Random) -> tuple[str, Theme, str]:
           </div>
         </aside>'''
 
+    mini_card = _embedded_chat_mini_image(rng) if embed_mini else ""
     body = f'''<div class="win-body">
       {rail}
       <aside class="side" style="width:{lw}px;min-width:{lw}px">
@@ -318,21 +367,94 @@ def build_im_desktop(rng: random.Random) -> tuple[str, Theme, str]:
       </aside>
       <section class="main">
         <div class="hdr"><span class="tr">{html.escape(contacts[ac][0])}</span><span>⋯</span></div>
-        <div style="flex:1;padding:18px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
-          <div style="max-width:72%;padding:10px 14px;border-radius:10px;background:var(--bs);border:1px solid var(--bd)">刚才测了一下新版本的检测速度，纯 CPU 只要 28ms。</div>
-          <div style="align-self:flex-end;max-width:72%;padding:10px 14px;border-radius:10px;background:var(--ac);color:#fff">可以，等把白底卡片和图标栏负样本补齐再测一轮。</div>
-          <div style="max-width:72%;padding:10px 14px;border-radius:10px;background:var(--bs);border:1px solid var(--bd)">收到，晚上跑完发你预览图。</div>
+        <div style="flex:1;padding:16px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+          {mini_card}
+          <div style="max-width:72%;padding:10px 14px;border-radius:10px;background:var(--bs);border:1px solid var(--bd)">刚才测了一下 v3 的本地推理耗时，CPU 稳定在 50ms 左右。</div>
+          <div style="align-self:flex-end;max-width:72%;padding:10px 14px;border-radius:10px;background:var(--ac);color:#fff">收到，聊天里的测速小图不能被误框。</div>
         </div>
-        <div style="height:88px;border-top:1px solid var(--bd);padding:10px 16px;color:var(--tm)">输入消息...</div>
+        <div style="height:82px;border-top:1px solid var(--bd);padding:10px 16px;color:var(--tm)">输入消息...</div>
       </section>
       {members_html}
     </div>'''
-    return body, t, "QQ / IM Messenger"
+    return body, t, "IM Messenger"
+
+
+def build_channel_workspace(rng: random.Random) -> tuple[str, Theme, str]:
+    """Slack / Discord / Mattermost `# channel` sidebar + DMs / right-hand online members."""
+    bg_side, bg_rail, bd_side, tx_side, mut_side, bg_main, tx_main = rng.choice(BRANDED_SIDEBAR_PALETTES)
+    is_discord = rng.random() < 0.50
+    sw = rng.randint(215, 270)
+    chs = rng.sample(CHANNEL_NAMES, k=rng.randint(7, 12))
+    act_ch = rng.randint(0, 3)
+
+    ch_rows = "".join(
+        f'<div style="padding:5px 12px;border-radius:6px;margin:1px 6px;color:{"#fff" if i==act_ch else tx_side};'
+        f'background:{"rgba(255,255,255,0.14)" if i==act_ch else "transparent"};font-weight:{"600" if i==act_ch else "400"}">'
+        f'# {c}</div>'
+        for i, c in enumerate(chs)
+    )
+
+    server_rail = ""
+    if is_discord or rng.random() < 0.45:
+        dots = "".join(
+            f'<div style="width:38px;height:38px;border-radius:{"12px" if i==0 else "50%"};background:{AVATAR_PALETTES[i%len(AVATAR_PALETTES)][0]};color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center">{chr(65+i)}</div>'
+            for i in range(rng.randint(4, 7))
+        )
+        server_rail = f'<nav style="width:60px;min-width:60px;background:{bg_rail};display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:10px">{dots}</nav>'
+
+    dm_section = ""
+    right_members = ""
+    m_sample = rng.sample(GROUP_MEMBERS, k=rng.randint(8, len(GROUP_MEMBERS)))
+    m_rows = "".join(
+        f'<div style="display:flex;align-items:center;gap:8px;padding:5px 12px;color:{tx_side}">'
+        f'{_rich_avatar(rng, idx, name, size=24, radius="50%" if is_discord else "5px")}'
+        f'<span class="tr" style="flex:1">{html.escape(name)}</span>'
+        f'<span style="width:8px;height:8px;border-radius:50%;background:#2bac76;flex-shrink:0"></span></div>'
+        for idx, (name, _, _) in enumerate(m_sample)
+    )
+
+    if is_discord:
+        # Discord 3-column: channels on left (`chat_sidebar`), members on right (`contact_list`)
+        right_members = f'''<aside style="width:215px;min-width:215px;background:{bg_side};border-left:1px solid {bd_side};padding:12px 0;overflow:hidden" data-privacy-class="contact_list">
+          <div style="font-size:.78em;font-weight:700;color:{mut_side};padding:4px 12px 8px">ONLINE — {len(m_sample)}</div>
+          {m_rows}
+        </aside>'''
+    else:
+        # Slack stacked: channels (`chat_sidebar`) on top + Direct Messages (`contact_list`) below
+        dm_section = f'''<div style="flex:1;overflow:hidden;margin-top:8px" data-privacy-class="contact_list">
+          <div style="font-size:.78em;font-weight:700;color:{mut_side};padding:4px 12px">Direct Messages</div>
+          {m_rows}
+        </div>'''
+
+    body = f'''<div class="win-body" style="background:{bg_main};color:{tx_main}">
+      {server_rail}
+      <aside style="width:{sw}px;min-width:{sw}px;background:{bg_side};border-right:1px solid {bd_side};display:flex;flex-direction:column;padding:10px 0;overflow:hidden">
+        <div style="padding:2px 14px 10px;border-bottom:1px solid {bd_side};color:#fff;font-weight:700;font-size:1.05em">{rng.choice(["Acme Workspace","Builders Guild","Core Engineering"])} ▾</div>
+        <div style="padding-top:8px;{"flex:1;overflow:hidden" if is_discord else ""}" data-privacy-class="chat_sidebar">
+          <div style="font-size:.78em;font-weight:700;color:{mut_side};padding:4px 12px">{rng.choice(["TEXT CHANNELS","Channels"])}</div>
+          {ch_rows}
+        </div>
+        {dm_section}
+      </aside>
+      <main style="flex:1;display:flex;flex-direction:column;background:{bg_main};color:{tx_main};overflow:hidden">
+        <div style="height:48px;border-bottom:1px solid rgba(128,128,128,.2);display:flex;align-items:center;padding:0 20px;font-weight:700"># {chs[act_ch]}</div>
+        <div style="flex:1;padding:22px;display:flex;flex-direction:column;gap:14px">
+          <div><b>Alex</b> <span style="opacity:.55;font-size:.82em">10:14 AM</span><div style="margin-top:4px;opacity:.88">Pushed the v3 synthetic channel generator and ONNX export script.</div></div>
+          <div><b>Sarah</b> <span style="opacity:.55;font-size:.82em">10:18 AM</span><div style="margin-top:4px;opacity:.88">Running the 14-case red-team stress suite now.</div></div>
+        </div>
+      </main>
+      {right_members}
+    </div>'''
+    return body, THEMES[0], "Team Channels"
 
 
 def build_ide_workspace(rng: random.Random) -> tuple[str, Theme, str]:
-    t = rng.choice([THEMES[5], THEMES[0], THEMES[7], THEMES[8]])
-    tw = rng.randint(205, 275)
+    """IDE workspace with Explorer randomly on LEFT (65%) or RIGHT (35%) across dark & light themes."""
+    t = rng.choice([THEMES[5], THEMES[0], THEMES[7], THEMES[8], THEMES[9]])
+    tw = rng.randint(210, 280)
+    flip_right = rng.random() < 0.35
+    has_other_chat = rng.random() < 0.35
+
     rows = []
     for name, is_dir, ch in IDE_FILES:
         if is_dir:
@@ -342,15 +464,18 @@ def build_ide_workspace(rng: random.Random) -> tuple[str, Theme, str]:
                 rows.append(f'<div class="row{act}" style="padding:4px 10px 4px 24px"><span style="color:var(--ac);font-size:.74em;font-weight:700;width:24px">{ext}</span><span class="tr" style="flex:1">{fn}</span><span style="color:#e2c08d;font-size:.82em">{gf}</span></div>')
         else:
             rows.append(f'<div class="row" style="padding:4px 10px 4px 14px">{ICO_FILE}<span class="tr">{name}</span></div>')
-    rchat = ""
-    if rng.random() < 0.40:
+
+    chat_panel = ""
+    if has_other_chat:
         rc = "".join(f'<div class="row"><span class="tr" style="flex:1">{html.escape(x)}</span><span class="ts">{rng.choice(REL_TIMESTAMPS)}</span></div>' for x in sample_conversation_titles(rng, 12, "mixed"))
-        rchat = f'<aside class="side" style="width:245px;min-width:245px;padding:6px" data-privacy-class="chat_sidebar"><div class="sh"><span>AGENT HISTORY</span></div>{rc}</aside>'
+        chat_panel = f'<aside class="side" style="width:245px;min-width:245px;padding:6px" data-privacy-class="chat_sidebar"><div class="sh"><span>AGENT HISTORY</span></div>{rc}</aside>'
+
     code = "".join(f'<div style="display:flex;padding:0 14px;line-height:1.6"><span style="width:32px;color:var(--tm);text-align:right;margin-right:14px">{i+1}</span><span class="tr">{html.escape(ln)}</span></div>' for i, ln in enumerate(rng.choice(CODE_SNIPPETS).strip().splitlines()))
-    body = f'''<div class="win-body">
+    rtl_cls = " rtl" if flip_right else ""
+    body = f'''<div class="win-body{rtl_cls}">
       <div class="rail" style="width:42px;min-width:42px">{ICO_FILE}{ICO_SEARCH}{ICO_CHAT}{ICO_GEAR}</div>
       <aside class="side" style="width:{tw}px;min-width:{tw}px" data-privacy-class="project_tree">
-        <div class="sh" style="padding:8px 10px;border-bottom:1px solid var(--bd)"><span>EXPLORER</span></div>
+        <div class="sh" style="padding:8px 10px;border-bottom:1px solid var(--bd)"><span>{rng.choice(["EXPLORER","PROJECT FILES"])}</span></div>
         {"".join(rows)}
       </aside>
       <main class="main">
@@ -360,13 +485,12 @@ def build_ide_workspace(rng: random.Random) -> tuple[str, Theme, str]:
         </div>
         <div style="flex:1;padding:12px 0;font-family:Consolas,monospace;overflow:hidden">{code}</div>
       </main>
-      {rchat}
+      {chat_panel}
     </div>'''
-    return body, t, "detector.py — Code"
+    return body, t, "detector.py — IDE"
 
 
 def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
-    """Edge/Arc-style browser with vertical tabs (`browser_tabs`) + realistic webpage (often WITH white search card!)."""
     t = rng.choice([THEMES[1], THEMES[4], THEMES[7], THEMES[8]])
     vtab_w = rng.randint(145, 225)
     tabs = rng.sample(BROWSER_TAB_TITLES, k=rng.randint(12, 18))
@@ -379,7 +503,6 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
     bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2)">{_favicon_dot(i)}{b}</span>' for i, b in enumerate(rng.sample(BOOKMARK_ITEMS, k=9)))
     show_bookmarks = rng.random() < 0.70
 
-    # Inner webpage: deliberately mix white IP/search result card (hard negative content!) OR docs OR AI chat
     inner_kind = rng.choices(["web_card", "web_chat", "docs"], weights=[0.50, 0.25, 0.25], k=1)[0]
     if inner_kind == "web_card":
         inner_html = _inner_web_search_card(rng, dark_bg=(t in DARK_THEMES))
@@ -387,23 +510,17 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
         chats = sample_conversation_titles(rng, 14, "mixed")
         crows = "".join(f'<div class="row"><span class="tr">{html.escape(c)}</span></div>' for c in chats)
         inner_html = f'''<div style="flex:1;display:flex;overflow:hidden">
-          <div class="side" style="width:210px;min-width:210px;padding:8px" data-privacy-class="chat_sidebar">
-            <div class="sh"><span>Today</span></div>{crows}
-          </div>
-          <div class="main" style="padding:28px;gap:14px">
-            <h2>Assistant Workspace</h2>
-            <p style="color:var(--t2);line-height:1.7">Local ONNX inference keeps all screenshot content strictly on device.</p>
-          </div>
+          <div class="side" style="width:210px;min-width:210px;padding:8px" data-privacy-class="chat_sidebar"><div class="sh"><span>Today</span></div>{crows}</div>
+          <div class="main" style="padding:28px;gap:14px"><h2>Assistant Workspace</h2><p style="color:var(--t2);line-height:1.7">Local ONNX inference keeps screenshots private.</p></div>
         </div>'''
     else:
         inner_html = _inner_docs_content(rng)
 
     bmark_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden" data-privacy-class="browser_tabs">{bmarks}</div>' if show_bookmarks else ""
-
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
       <div style="height:34px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
         <span style="color:var(--tm)">← → ↻</span>
-        <div class="box" style="flex:1;max-width:680px;padding:3px 12px;border-radius:99px;font-size:.86em">https://www.example-check.io/lookup/status?region=us</div>
+        <div class="box" style="flex:1;max-width:680px;padding:3px 12px;border-radius:99px;font-size:.86em">https://www.example-check.io/lookup/status</div>
       </div>
       {bmark_bar}
       <div class="win-body">
@@ -417,12 +534,41 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
     return body, t, "Edge Browser"
 
 
+def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
+    """Classic Chrome / Edge / Firefox horizontal multi-tab strip + optional bookmark bar (`browser_tabs`)."""
+    t = rng.choice([THEMES[2], THEMES[4], THEMES[7], THEMES[8], THEMES[9]])
+    n_tabs = rng.randint(7, 14)
+    tabs = rng.sample(BROWSER_TAB_TITLES, k=min(n_tabs, len(BROWSER_TAB_TITLES)))
+    act = rng.randint(0, len(tabs) - 1)
+    tab_html = "".join(
+        f'<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px 8px 0 0;'
+        f'background:{"var(--bs)" if i==act else "transparent"};color:{"var(--t1)" if i==act else "var(--t2)"};'
+        f'min-width:95px;max-width:150px;font-size:.84em;border-right:1px solid var(--bd)">'
+        f'{_favicon_dot(i)}<span class="tr">{html.escape(title)}</span></div>'
+        for i, title in enumerate(tabs)
+    )
+    show_bm = rng.random() < 0.75
+    bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2)">{_favicon_dot(i+3)}{b}</span>' for i, b in enumerate(rng.sample(BOOKMARK_ITEMS, k=10)))
+    bm_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden" data-privacy-class="browser_tabs">{bmarks}</div>' if show_bm else ""
+
+    inner = _inner_web_search_card(rng, dark_bg=(t in DARK_THEMES)) if rng.random() < 0.45 else _inner_docs_content(rng)
+    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div style="height:36px;background:var(--br);display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden" data-privacy-class="browser_tabs">{tab_html}</div>
+      <div style="height:36px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
+        <span style="color:var(--tm)">← → ↻</span>
+        <div class="box" style="flex:1;max-width:720px;padding:3px 12px;border-radius:99px;font-size:.86em">https://docs.example.org/guides/quickstart</div>
+      </div>
+      {bm_bar}
+      <div class="main">{inner}</div>
+    </div>'''
+    return body, t, "Chrome Browser"
+
+
 # ---------------------------------------------------------------------------
 # TARGETED HARD-NEGATIVE BUILDERS (ZERO data-privacy-class!)
 # ---------------------------------------------------------------------------
 
 def _inner_web_search_card(rng: random.Random, dark_bg: bool = True) -> str:
-    """White/light floating analytics & search card (directly counters IPQS false positive!)."""
     bg = "#13161c" if dark_bg else "#f1f5f9"
     hero_tx = "#f1f5f9" if dark_bg else "#0f172a"
     sub_tx = "#94a3b8" if dark_bg else "#475569"
@@ -431,27 +577,23 @@ def _inner_web_search_card(rng: random.Random, dark_bg: bool = True) -> str:
     return f'''<div style="flex:1;background:{bg};padding:34px 44px;display:flex;gap:36px;align-items:flex-start;overflow:hidden">
       <div style="flex:1;display:flex;flex-direction:column;gap:14px;color:{hero_tx};padding-top:16px">
         <span style="align-self:flex-start;background:rgba(239,68,68,.18);color:#f87171;padding:3px 10px;border-radius:6px;font-size:.82em">网络诊断与质量检测</span>
-        <h1 style="font-size:1.75em;line-height:1.3">节点延迟与路由状态检测报告</h1>
-        <p style="color:{sub_tx};line-height:1.7">实时分析网络连通性、ASN 归属、丢包率与代理质量评分，适用于服务器运维排查与链路监控。</p>
-        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:8px">
-          <div style="background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.18);border-radius:8px;padding:12px"><div style="color:{sub_tx};font-size:.82em">平均延迟</div><div style="font-size:1.3em;font-weight:700;margin-top:4px">42 ms</div></div>
-          <div style="background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.18);border-radius:8px;padding:12px"><div style="color:{sub_tx};font-size:.82em">丢包率</div><div style="font-size:1.3em;font-weight:700;margin-top:4px">0.0%</div></div>
-        </div>
+        <h1 style="font-size:1.7em;line-height:1.3">节点延迟与路由状态检测报告</h1>
+        <p style="color:{sub_tx};line-height:1.7">实时分析网络连通性、ASN 归属、丢包率与代理质量评分。</p>
       </div>
-      <div style="width:340px;min-width:320px;background:#ffffff;color:#111827;border-radius:12px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:14px">
+      <div style="width:340px;min-width:310px;background:#ffffff;color:#111827;border-radius:12px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:14px">
         <div style="display:flex;gap:8px;border:1px solid #d1d5db;border-radius:8px;padding:7px 10px;color:#6b7280;font-size:.9em">
           {ICO_SEARCH}<span style="flex:1">查找一个节点或域名...</span><span style="background:#111827;color:#fff;padding:1px 8px;border-radius:5px;font-size:.85em">查找</span>
         </div>
         <div style="font-size:1.05em;font-weight:700">AS15169 · Network Check</div>
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:.84em;border-top:1px solid #e5e7eb;padding-top:10px">
-          <div><div style="color:#6b7280">国家</div><b>United States</b></div>
-          <div><div style="color:#6b7280">区域</div><b>California</b></div>
-          <div><div style="color:#6b7280">协议</div><b>IPv6 / QUIC</b></div>
+          <div><div style="color:#6b7280">国家</div><b>US</b></div>
+          <div><div style="color:#6b7280">区域</div><b>CA</b></div>
+          <div><div style="color:#6b7280">协议</div><b>IPv6</b></div>
         </div>
-        <div style="height:68px;background:linear-gradient(90deg,#fee2e2,#fecaca,#fee2e2);border-radius:8px;display:flex;align-items:center;justify-content:center;color:#991b1b;font-weight:600;font-size:.88em">Geo Topology Preview</div>
+        <div style="height:64px;background:linear-gradient(90deg,#fee2e2,#fecaca,#fee2e2);border-radius:8px;display:flex;align-items:center;justify-content:center;color:#991b1b;font-weight:600;font-size:.88em">Geo Topology</div>
         <div style="display:flex;align-items:center;gap:16px">
-          <div style="width:76px;height:76px;border-radius:50%;border:7px solid {ring_col};display:flex;flex-direction:column;align-items:center;justify-content:center">
-            <span style="font-size:1.35em;font-weight:700">{score}</span><span style="font-size:.65em;color:#6b7280">Score</span>
+          <div style="width:72px;height:72px;border-radius:50%;border:7px solid {ring_col};display:flex;flex-direction:column;align-items:center;justify-content:center">
+            <span style="font-size:1.3em;font-weight:700">{score}</span><span style="font-size:.65em;color:#6b7280">Score</span>
           </div>
           <div style="flex:1;font-size:.84em;color:#4b5563;line-height:1.5">低风险连接，未检测到异常转发记录。</div>
         </div>
@@ -475,12 +617,10 @@ def _inner_docs_content(rng: random.Random) -> str:
 
 
 def build_neg_web_card(rng: random.Random) -> tuple[str, Theme, str]:
-    """Full-screen webpage with prominent white search/analytics card (NO privacy boxes)."""
     t = rng.choice([THEMES[0], THEMES[4], THEMES[8]])
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
       <div style="height:44px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;justify-content:space-between;padding:0 24px">
-        <b>NetProbe · 质量检测</b>
-        <span style="color:var(--t2);font-size:.9em">代理检测 · 路由追踪 · API 文档 · 登录</span>
+        <b>NetProbe · 质量检测</b><span style="color:var(--t2);font-size:.9em">代理检测 · 路由追踪 · API 文档</span>
       </div>
       {_inner_web_search_card(rng, dark_bg=(t in DARK_THEMES))}
     </div>'''
@@ -488,27 +628,19 @@ def build_neg_web_card(rng: random.Random) -> tuple[str, Theme, str]:
 
 
 def build_neg_icon_rail_app(rng: random.Random) -> tuple[str, Theme, str]:
-    """Colab / Notebook / DevTool with 50px far-left icon toolbar + optional right resource panel (NO privacy boxes!)."""
     t = rng.choice([THEMES[2], THEMES[4], THEMES[5], THEMES[8]])
-    show_right = rng.random() < 0.70
-    right_panel = '''<aside class="side" style="width:290px;min-width:290px;padding:16px;gap:14px;border-right:none">
+    right_panel = '''<aside class="side" style="width:280px;min-width:280px;padding:16px;gap:14px;border-right:none">
       <div style="display:flex;justify-content:space-between;font-weight:600"><span>资源监控</span><span>×</span></div>
-      <div style="color:var(--t2);font-size:.88em;line-height:1.6">已连接到 Python 3 GPU 后端<br>Tesla T4 · 15.0 GB VRAM</div>
-      <div style="border:1px solid var(--bd);border-radius:6px;padding:10px"><div style="font-size:.82em;color:var(--tm)">系统 RAM</div><div style="font-weight:600;margin:4px 0">2.4 / 12.7 GB</div><div style="height:6px;background:var(--bi);border-radius:3px"><div style="width:24%;height:100%;background:var(--ac);border-radius:3px"></div></div></div>
-      <div style="border:1px solid var(--bd);border-radius:6px;padding:10px"><div style="font-size:.82em;color:var(--tm)">GPU RAM</div><div style="font-weight:600;margin:4px 0">3.1 / 15.0 GB</div><div style="height:6px;background:var(--bi);border-radius:3px"><div style="width:21%;height:100%;background:#10b981;border-radius:3px"></div></div></div>
-    </aside>''' if show_right else ""
+      <div style="border:1px solid var(--bd);border-radius:6px;padding:10px"><div style="font-size:.82em;color:var(--tm)">系统 RAM</div><div style="font-weight:600;margin:4px 0">2.4 / 12.7 GB</div></div>
+      <div style="border:1px solid var(--bd);border-radius:6px;padding:10px"><div style="font-size:.82em;color:var(--tm)">GPU RAM</div><div style="font-weight:600;margin:4px 0">3.1 / 15.0 GB</div></div>
+    </aside>''' if rng.random() < 0.7 else ""
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
       <div style="height:38px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:.9em">
         <span>+ 代码 · + 文本 · ▷ 全部运行</span><span style="color:var(--t2)">T4 (Python 3)</span>
       </div>
       <div class="win-body">
         <nav class="rail" style="width:52px;min-width:52px">{ICO_LIST}{ICO_SEARCH}{ICO_CODE}{ICO_KEY}{ICO_FOLDER}{ICO_GEAR}</nav>
-        <main class="main" style="padding:18px 24px;gap:14px">
-          <pre>!nvidia-smi --query-gpu=name,memory.total --format=csv
-name, memory.total [MiB]
-Tesla T4, 15360 MiB</pre>
-          <pre>{html.escape(CODE_SNIPPETS[0])}</pre>
-        </main>
+        <main class="main" style="padding:18px 24px;gap:14px"><pre>{html.escape(CODE_SNIPPETS[0])}</pre></main>
         {right_panel}
       </div>
     </div>'''
@@ -516,105 +648,129 @@ Tesla T4, 15360 MiB</pre>
 
 
 def build_neg_nav_app(rng: random.Random) -> tuple[str, Theme, str]:
-    """Clash Verge / Utility Settings style app with left icon+text nav menu (NO privacy boxes!)."""
     t = rng.choice([THEMES[6], THEMES[0], THEMES[7], THEMES[8]])
     menu = rng.choice(APP_NAV_MENUS)
     act = rng.randint(0, 3)
     icons = [ICO_HOME, ICO_GLOBE, ICO_LIST, ICO_CODE, ICO_KEY, ICO_FILE, ICO_SEARCH, ICO_GEAR]
-    nav_rows = "".join(
-        f'<div class="row{" act" if i==act else ""}" style="padding:9px 14px;gap:14px;font-weight:500">{icons[i%len(icons)]}<span>{label}</span></div>'
-        for i, label in enumerate(menu)
-    )
-    nodes = [
-        ("US-West-01", "Hysteria2", "191"), ("US-East-02", "Vless", "201"),
-        ("JP-Tokyo-01", "Vless", "80"), ("SG-Core-03", "Direct", "112"),
-    ]
+    nav_rows = "".join(f'<div class="row{" act" if i==act else ""}" style="padding:9px 14px;gap:14px;font-weight:500">{icons[i%len(icons)]}<span>{label}</span></div>' for i, label in enumerate(menu))
     ncards = "".join(
-        f'<div style="background:var(--bs);border:1px solid var(--bd);border-radius:8px;padding:12px;display:flex;justify-content:space-between;align-items:center">'
-        f'<div><div style="font-weight:600">{n}</div><div style="color:var(--tm);font-size:.8em;margin-top:4px">{proto} · UDP</div></div>'
-        f'<span style="color:#10b981;font-weight:600">{ms}</span></div>'
-        for n, proto, ms in nodes
+        f'<div style="background:var(--bs);border:1px solid var(--bd);border-radius:8px;padding:12px;display:flex;justify-content:space-between"><b>{n}</b><span style="color:#10b981">{ms} ms</span></div>'
+        for n, ms in [("US-West-01", 191), ("US-East-02", 201), ("JP-Tokyo-01", 80), ("SG-Core-03", 112)]
     )
     body = f'''<div class="win-body">
       <aside class="side" style="width:190px;min-width:190px;padding:14px 10px;gap:6px">
-        <div style="font-size:1.15em;font-weight:700;padding:4px 10px 10px">NetTool <span style="background:var(--bg);color:#fff;font-size:.65em;padding:2px 6px;border-radius:4px">v2</span></div>
+        <div style="font-size:1.15em;font-weight:700;padding:4px 10px 10px">NetTool</div>
         {nav_rows}
         <div style="margin-top:auto;padding:10px;border-top:1px solid var(--bd);font-size:.85em;color:var(--t2)">↑ 22.0 KB/s · ↓ 4.1 KB/s</div>
       </aside>
-      <main class="main" style="padding:20px 24px;gap:16px">
-        <div style="display:flex;justify-content:space-between;align-items:center"><h3>{menu[act]}</h3><span style="background:var(--ac);color:#fff;padding:4px 12px;border-radius:6px;font-size:.86em">规则模式</span></div>
-        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px">{ncards}</div>
-      </main>
+      <main class="main" style="padding:20px 24px;gap:16px"><h3>{menu[act]}</h3><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px">{ncards}</div></main>
     </div>'''
     return body, t, "NetTool Desktop"
 
 
-def build_neg_github_web(rng: random.Random) -> tuple[str, Theme, str]:
-    """GitHub repo / article / form webpage with right About column (NO privacy boxes)."""
-    t = rng.choice([THEMES[0], THEMES[7], THEMES[8], THEMES[9]])
-    rows = "".join(
-        f'<div style="display:flex;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--bd);font-size:.9em">'
-        f'<span style="display:flex;align-items:center;gap:8px">{ICO_FOLDER if i < 3 else ICO_FILE}<span>{name}</span></span>'
-        f'<span style="color:var(--tm)">feat: update pipeline config</span><span style="color:var(--tm)">2 days ago</span></div>'
-        for i, name in enumerate(["synth", "sdk", "colab", "README.md", "pyproject.toml", "LICENSE"])
+def build_neg_media_player(rng: random.Random) -> tuple[str, Theme, str]:
+    """Music / video player with left playlist or right Up Next queue (HARD NEGATIVE twin of contact_list!)."""
+    t = rng.choice([THEMES[2], THEMES[4], THEMES[7], THEMES[8]])
+    queue_right = rng.random() < 0.35
+    tracks = rng.sample(MEDIA_TRACKS, k=len(MEDIA_TRACKS))
+    qrows = "".join(
+        f'<div style="display:flex;align-items:center;gap:10px;padding:7px 10px">'
+        f'<div style="width:36px;height:36px;border-radius:4px;background:linear-gradient(135deg,{AVATAR_PALETTES[i%len(AVATAR_PALETTES)][0]},{AVATAR_PALETTES[i%len(AVATAR_PALETTES)][1]});flex-shrink:0"></div>'
+        f'<div style="flex:1;min-width:0"><div class="tr" style="font-weight:600">{title}</div><div class="tr" style="color:var(--t2);font-size:.84em">{artist}</div></div>'
+        f'<span class="ts">{dur}</span></div>'
+        for i, (title, artist, dur) in enumerate(tracks)
     )
+    rtl = " rtl" if queue_right else ""
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
-      <div class="hdr" style="background:var(--bs)"><span>open-org / ui-privacy-redact</span><span style="font-size:.86em;color:var(--t2)">★ Star 1.2k · Fork 148</span></div>
-      <div style="flex:1;display:flex;gap:24px;padding:24px 36px;overflow:hidden">
-        <div style="flex:1;display:flex;flex-direction:column;gap:14px;min-width:0">
-          <div style="display:flex;justify-content:space-between"><span class="box" style="padding:4px 12px">main ▾</span><span class="box" style="background:var(--ac);color:#fff;border:none;padding:4px 12px">&lt;&gt; Code</span></div>
-          <div style="border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--bs)">{rows}</div>
-          <div style="border:1px solid var(--bd);border-radius:8px;padding:16px;background:var(--bs)">
-            <h3 style="margin-bottom:8px">README.md</h3>
-            <p style="color:var(--t2);line-height:1.65">Offline ONNX privacy region detector for desktop and browser screenshots. Zero cloud calls.</p>
-          </div>
-        </div>
-        <aside style="width:260px;min-width:240px;display:flex;flex-direction:column;gap:12px">
-          <b>About</b>
-          <p style="color:var(--t2);font-size:.9em;line-height:1.55">Lightweight on-device model to locate chat sidebars, contact lists, project trees, and browser tab strips.</p>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:.8em">
-            <span class="box" style="padding:2px 8px">onnx</span><span class="box" style="padding:2px 8px">privacy</span><span class="box" style="padding:2px 8px">yolo11</span>
-          </div>
+      <div class="win-body{rtl}">
+        <aside class="side" style="width:260px;min-width:260px;padding:12px 6px;overflow:hidden">
+          <div class="sh"><span>{rng.choice(["YOUR LIBRARY · PLAYLISTS","UP NEXT QUEUE"])}</span><span>♫</span></div>
+          {qrows}
         </aside>
+        <main class="main" style="padding:32px;background:linear-gradient(180deg,var(--ba) 0%,var(--bm) 48%);gap:14px">
+          <span style="font-size:.82em;text-transform:uppercase;color:var(--t2)">Playlist · 48 songs</span>
+          <h1 style="font-size:2.4em">Deep Focus Mix</h1>
+          <div><span style="background:#1db954;color:#000;padding:8px 24px;border-radius:99px;font-weight:700;display:inline-block">▶ Play</span></div>
+        </main>
+      </div>
+      <div style="height:60px;background:var(--br);border-top:1px solid var(--bd);display:flex;align-items:center;justify-content:center;gap:24px;color:var(--t2)">
+        <span>◀◀</span><span>⏸</span><span>▶▶</span><span>1:42 / 3:42</span>
       </div>
     </div>'''
-    return body, t, "GitHub — ui-privacy-redact"
+    return body, t, "Music Player"
 
 
-def build_neg_terminal(rng: random.Random) -> tuple[str, Theme, str]:
-    """Dark/light terminal console & log viewer (NO privacy boxes)."""
-    t = rng.choice([THEMES[2], THEMES[5], THEMES[7], THEMES[8]])
+def build_neg_design_tool(rng: random.Random) -> tuple[str, Theme, str]:
+    """Figma / Blender / Photoshop workspace with left LAYERS/OUTLINER + canvas + right PROPERTIES (HARD NEGATIVE!)."""
+    t = rng.choice([THEMES[5], THEMES[2], THEMES[0], THEMES[8]])
+    layers = "".join(
+        f'<div style="padding:5px 10px 5px {10+(i%3)*14}px;color:var(--t2);font-size:.9em">◇ {rng.choice(["Frame","Group","Vector","Mesh","Camera"])}_{i:02d}</div>'
+        for i in range(1, 20)
+    )
+    props = "".join(
+        f'<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--bd);font-size:.88em">'
+        f'<span style="color:var(--t2)">{k}</span><span style="background:var(--bi);padding:2px 8px;border-radius:4px">{v}</span></div>'
+        for k, v in [("X", "142 px"), ("Y", "88 px"), ("Width", "640 px"), ("Height", "360 px"), ("Radius", "12 px"), ("Opacity", "100%"), ("Fill", "#2563EB")]
+    )
+    body = f'''<div class="win-body">
+      <aside class="side" style="width:225px;min-width:225px;padding:10px 4px;overflow:hidden">
+        <div class="sh"><span>{rng.choice(["LAYERS","SCENE OUTLINER"])}</span></div>{layers}
+      </aside>
+      <main class="main" style="align-items:center;justify-content:center">
+        <div style="width:380px;height:230px;background:var(--ac);border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.6em;font-weight:700">Artboard Canvas</div>
+      </main>
+      <aside class="side" style="width:230px;min-width:230px;padding:12px;border-right:none">
+        <div class="sh" style="padding:0 0 8px"><span>PROPERTIES</span></div>{props}
+      </aside>
+    </div>'''
+    return body, t, "Design Studio"
+
+
+def build_neg_github_or_terminal(rng: random.Random) -> tuple[str, Theme, str]:
+    t = rng.choice([THEMES[0], THEMES[5], THEMES[7], THEMES[8]])
+    if rng.random() < 0.55:
+        rows = "".join(
+            f'<div style="display:flex;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--bd);font-size:.9em">'
+            f'<span style="display:flex;align-items:center;gap:8px">{ICO_FOLDER if i < 3 else ICO_FILE}<span>{name}</span></span>'
+            f'<span style="color:var(--tm)">update pipeline</span><span style="color:var(--tm)">{i+1}d ago</span></div>'
+            for i, name in enumerate(["synth", "sdk", "eval", "README.md", "pyproject.toml", "LICENSE"])
+        )
+        body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+          <div class="hdr" style="background:var(--bs)"><span>open-org / ui-privacy-redact</span><span style="font-size:.86em;color:var(--t2)">★ 1.2k · Issues 12</span></div>
+          <div style="flex:1;display:flex;gap:24px;padding:24px 36px;overflow:hidden">
+            <div style="flex:1;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--bs)">{rows}</div>
+            <aside style="width:240px;display:flex;flex-direction:column;gap:10px"><b>About</b><p style="color:var(--t2);font-size:.9em">Offline ONNX privacy region detector.</p></aside>
+          </div>
+        </div>'''
+        return body, t, "GitHub Repo"
     logs = "\n".join([
-        "$ python -m sdk.detector --model models/ui_privacy_v2.onnx --image test.png",
-        "[INFO] Loading ONNX session with CPUExecutionProvider (imgsz=960)",
-        "[INFO] Inference finished in 41.2 ms -> 2 regions detected",
-        "  - chat_sidebar (0.94) bbox=[4, 451, 259, 1000]",
-        "  - project_tree (0.96) bbox=[4, 3, 261, 442]",
-        "$ pytest tests/ -q",
-        "14 passed in 0.82s",
+        "$ python -m eval.stress_test --model models/ui_privacy_v3.onnx",
+        "[INFO] Running 14 adversarial red-team scenarios...",
+        "PASS fp_03_music_player (clean, 48.2ms)",
+        "PASS fp_06_design_inspector (clean, 49.1ms)",
+        "PASS fn_01_chrome_horiz_tabs (hits=2/2)",
+        "PASS fn_02_slack_purple (hits=2/2)",
     ])
-    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;padding:16px 20px;gap:12px">
-      <div style="display:flex;gap:10px;border-bottom:1px solid var(--bd);padding-bottom:8px;font-size:.88em">
-        <span style="color:var(--ac);font-weight:600">PowerShell 7</span><span style="color:var(--tm)">Ubuntu WSL</span><span style="color:var(--tm)">Output</span>
-      </div>
-      <pre style="flex:1;line-height:1.7;border:none;background:transparent;padding:4px">{html.escape(logs)}</pre>
-    </div>'''
-    return body, t, "Windows Terminal"
+    body = f'<div style="flex:1;padding:18px 22px"><pre style="height:100%;line-height:1.7">{html.escape(logs)}</pre></div>'
+    return body, t, "Terminal"
 
 
 POSITIVE_BUILDERS = [
-    (build_ai_workspace, 0.28),
-    (build_im_desktop, 0.28),
-    (build_ide_workspace, 0.20),
-    (build_browser_vertical_tabs, 0.24),
+    (build_ai_workspace, 0.21),
+    (build_im_desktop, 0.21),
+    (build_channel_workspace, 0.16),
+    (build_ide_workspace, 0.16),
+    (build_browser_vertical_tabs, 0.13),
+    (build_browser_horizontal_tabs, 0.13),
 ]
 
 NEGATIVE_BUILDERS = [
-    (build_neg_web_card, 0.28),
-    (build_neg_icon_rail_app, 0.26),
-    (build_neg_nav_app, 0.20),
-    (build_neg_github_web, 0.14),
-    (build_neg_terminal, 0.12),
+    (build_neg_web_card, 0.20),
+    (build_neg_icon_rail_app, 0.18),
+    (build_neg_nav_app, 0.14),
+    (build_neg_media_player, 0.20),
+    (build_neg_design_tool, 0.16),
+    (build_neg_github_or_terminal, 0.12),
 ]
 
 
@@ -646,17 +802,16 @@ def _wrap_window(
 
 
 def render_scene(rng: random.Random, vw: int, vh: int) -> tuple[str, dict]:
-    """Render either a single-window scene or a complex multi-window layered desktop composite."""
     mode = rng.choices(
-        ["multi_window_browser_bg", "multi_window_desktop", "single_pos", "single_neg"],
-        weights=[0.30, 0.25, 0.28, 0.17],
+        ["multi_window_browser_bg", "multi_window_desktop", "split_50_50", "single_pos", "single_neg"],
+        weights=[0.24, 0.20, 0.14, 0.24, 0.18],
         k=1,
     )[0]
 
     windows_html: list[str] = []
     tags: list[str] = []
     wallpaper = rng.choice(WALLPAPERS)
-    show_taskbar = mode in ("multi_window_desktop", "multi_window_browser_bg") and rng.random() < 0.70
+    show_taskbar = mode in ("multi_window_desktop", "multi_window_browser_bg", "split_50_50") and rng.random() < 0.65
     usable_h = vh - (40 if show_taskbar else 0)
 
     if mode == "single_pos":
@@ -671,18 +826,28 @@ def render_scene(rng: random.Random, vw: int, vh: int) -> tuple[str, dict]:
         windows_html.append(_wrap_window("w0", 0, (0, 0, vw, vh), th, rng.choice([12, 13, 14]), title, inner, False))
         tags.append(fn.__name__)
 
+    elif mode == "split_50_50":
+        half = vw // 2
+        all_pool = POSITIVE_BUILDERS + NEGATIVE_BUILDERS
+        fn_l = _pick_weighted(rng, all_pool)
+        fn_r = _pick_weighted(rng, all_pool)
+        il, thl, tl = fn_l(rng)
+        ir, thr, tr = fn_r(rng)
+        windows_html.append(_wrap_window("w0", 0, (0, 0, half, usable_h), thl, 12, tl, il, False))
+        windows_html.append(_wrap_window("w1", 5, (half, 0, vw - half, usable_h), thr, 12, tr, ir, False))
+        tags.extend([f"L:{fn_l.__name__}", f"R:{fn_r.__name__}"])
+
     elif mode == "multi_window_browser_bg":
-        # Fullscreen background (browser vertical tabs, web search card, or icon-rail app) + 1 floating foreground app
         bg_fn = rng.choices(
-            [build_browser_vertical_tabs, build_neg_web_card, build_neg_icon_rail_app, build_ai_workspace],
-            weights=[0.40, 0.25, 0.20, 0.15],
+            [build_browser_vertical_tabs, build_browser_horizontal_tabs, build_neg_web_card, build_neg_icon_rail_app, build_neg_media_player],
+            weights=[0.30, 0.25, 0.18, 0.15, 0.12],
             k=1,
         )[0]
         inner0, th0, title0 = bg_fn(rng)
         windows_html.append(_wrap_window("w0", 0, (0, 0, vw, usable_h), th0, rng.choice([12, 13]), title0, inner0, False))
         tags.append(f"bg:{bg_fn.__name__}")
 
-        fg_fn = _pick_weighted(rng, POSITIVE_BUILDERS[:3] + NEGATIVE_BUILDERS)
+        fg_fn = _pick_weighted(rng, POSITIVE_BUILDERS[:4] + NEGATIVE_BUILDERS)
         inner1, th1, title1 = fg_fn(rng)
         fw = rng.randint(int(vw * 0.44), int(vw * 0.68))
         fh = rng.randint(int(usable_h * 0.56), int(usable_h * 0.84))
@@ -692,9 +857,8 @@ def render_scene(rng: random.Random, vw: int, vh: int) -> tuple[str, dict]:
         tags.append(f"fg:{fg_fn.__name__}")
 
     else:
-        # Wallpaper desktop + 2 overlapping floating windows (mix of positive & hard-negative apps!)
         n_wins = rng.choices([2, 3], weights=[0.75, 0.25], k=1)[0]
-        all_pool = POSITIVE_BUILDERS + [(fn, w * 0.7) for fn, w in NEGATIVE_BUILDERS]
+        all_pool = POSITIVE_BUILDERS + [(fn, w * 0.8) for fn, w in NEGATIVE_BUILDERS]
         for idx in range(n_wins):
             fn = _pick_weighted(rng, all_pool)
             inner, th, title = fn(rng)

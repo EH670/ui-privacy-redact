@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ui-privacy-redact · Offline Browser Demo (ONNX / WASM)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%233b82f6'/><rect x='6' y='6' width='9' height='20' rx='2' fill='%23ffffff' opacity='0.85'/></svg>" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --panel: #161c26;
+      --border: #263042;
+      --text: #e6edf7;
+      --muted: #8b98ad;
+      --accent: #3b82f6;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      min-height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      padding: 14px 24px; border-bottom: 1px solid var(--border);
+      background: var(--panel); display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    header h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+    .badge {
+      font-size: 12px; color: var(--ok); background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35); padding: 3px 10px; border-radius: 99px;
+    }
+    .layout {
+      flex: 1; display: grid; grid-template-columns: 310px 1fr; min-height: 0;
+    }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    aside {
+      background: var(--panel); border-right: 1px solid var(--border);
+      padding: 16px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+    }
+    .group { display: flex; flex-direction: column; gap: 8px; }
+    .group label.title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px;
+      color: var(--muted); font-weight: 700;
+    }
+    .btn {
+      background: #1e2736; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: #263247; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn.primary:hover:not(:disabled) { background: #2563eb; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .checks { display: flex; flex-direction: column; gap: 6px; }
+    .check-item {
+      display: flex; align-items: center; gap: 8px; font-size: 13px;
+      padding: 5px 8px; border-radius: 6px; background: #121720; border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    select, input[type="range"] {
+      width: 100%; accent-color: var(--accent);
+      background: #121720; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 8px; font-size: 13px;
+    }
+    input[type="range"] { padding: 0; border: none; background: transparent; }
+    .status {
+      font-size: 12px; color: var(--muted); background: #121720;
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px; line-height: 1.5;
+    }
+    main {
+      padding: 20px; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; overflow: auto; position: relative;
+    }
+    .dropzone {
+      width: 100%; max-width: 980px; min-height: 460px;
+      border: 2px dashed var(--border); border-radius: 14px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 20px; text-align: center; background: #121720;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone.dragover { border-color: var(--accent); background: rgba(59, 130, 246, 0.08); }
+    .dropzone.has-image { min-height: auto; border-style: solid; padding: 12px; }
+    canvas {
+      max-width: 100%; max-height: 76vh; border-radius: 8px; cursor: pointer; display: none;
+    }
+    .hint { color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .det-list { display: flex; flex-direction: column; gap: 5px; max-height: 180px; overflow-y: auto; }
+    .det-pill {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; padding: 5px 8px; border-radius: 6px;
+      background: #121720; border: 1px solid var(--border); cursor: pointer;
+    }
+    .det-pill.disabled { opacity: 0.45; text-decoration: line-through; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ui-privacy-redact · Offline Browser Demo</h1>
+    <span class="badge">100% Local ONNX / WASM · Zero Cloud Uploads</span>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="group">
+        <label class="title">1. Load ONNX Model</label>
+        <input id="modelInput" type="file" accept=".onnx" hidden />
+        <button id="loadModelBtn" class="btn primary">Select .onnx Model</button>
+        <div id="modelStatus" class="status">No model loaded. Select <code>ui_privacy_v5_n.onnx</code> (or <code>v4/v5_s</code>) from GitHub Releases.</div>
+      </div>
+
+      <div class="group">
+        <label class="title">2. Screenshot Input</label>
+        <input id="imageInput" type="file" accept="image/*" hidden />
+        <button id="loadImageBtn" class="btn">Choose Image (or Drop / Ctrl+V)</button>
+      </div>
+
+      <div class="group">
+        <label class="title">3. Privacy Categories</label>
+        <div class="checks" id="categoryChecks"></div>
+      </div>
+
+      <div class="group">
+        <label class="title">4. Redaction Settings</label>
+        <div class="row">
+          <span>Style</span>
+          <select id="modeSelect" style="width:140px">
+            <option value="blur" selected>Gaussian Blur</option>
+            <option value="mosaic">Pixel Mosaic</option>
+            <option value="solid">Solid Mask</option>
+          </select>
+        </div>
+        <div class="row"><span>Strength</span><span id="strengthVal">16</span></div>
+        <input id="strengthRange" type="range" min="6" max="36" value="16" />
+        <div class="row"><span>Confidence</span><span id="confVal">0.50</span></div>
+        <input id="confRange" type="range" min="0.15" max="0.90" step="0.05" value="0.50" />
+        <label class="row" style="cursor:pointer">
+          <span>Show detection outlines</span>
+          <input id="showBoxes" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div class="group">
+        <label class="title">Detected Regions (Click to Toggle)</label>
+        <div id="detList" class="det-list"><span class="hint">No detections yet.</span></div>
+      </div>
+
+      <div class="group" style="margin-top:auto">
+        <button id="downloadBtn" class="btn primary" disabled>Download Redacted PNG</button>
+      </div>
+    </aside>
+
+    <main>
+      <div id="dropzone" class="dropzone">
+        <div id="placeholder" class="hint">
+          <p style="font-size:15px;color:var(--text);font-weight:600;margin-bottom:6px">Drop a screenshot here or press Ctrl+V</p>
+          <p>Click any detected region on the image to toggle redaction on/off before downloading.</p>
+        </div>
+        <canvas id="previewCanvas"></canvas>
+      </div>
+      <div id="perfBar" class="hint">Ready.</div>
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

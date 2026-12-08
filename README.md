@@ -1,29 +1,32 @@
 # ui-privacy-redact
 
-Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window dataset pipeline, and ONNX Runtime SDK for automatically redacting sensitive UI containers in screenshots — including chat sidebars, IM contact/member lists, IDE project trees, and browser tab strips.
+Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window dataset pipeline, Python CLI/SDK, and zero-upload browser WASM demo for automatically redacting sensitive UI containers in screenshots — including chat sidebars, IM contact/member lists, email inboxes, IDE project trees, and browser tab/URL strips.
 
-> Unlike OCR/regex PII redactors that only catch formatted text (emails, phone numbers, API keys), `ui-privacy-redact` detects **unstructured layout-level privacy containers** (such as private conversation titles, workspace folder names, Slack/Discord channels, and browser history tabs) locally in ~50 ms on CPU without sending unredacted screenshots to any cloud API.
+> Unlike OCR/regex PII redactors that only catch formatted text (emails, phone numbers, API keys), `ui-privacy-redact` detects **unstructured layout-level privacy containers** (private conversation titles, workspace folder trees, Slack/Discord `# channels`, IM contacts, and browser tabs/URL bars) locally in ~`50 ms` on CPU with zero cloud calls.
 
-![Synthetic v3 Multi-Window Preview](assets/synth_v3_contact_sheet.png)
+![Synthetic Multi-Window Preview](assets/synth_v3_contact_sheet.png)
 
-## Label Taxonomy (`v0.3`)
+## Model Lineup (`v0.5+`, 960px ONNX)
+
+Download weights from [GitHub Releases](https://github.com/EH670/ui-privacy-redact/releases):
+
+| Model | Backbone | ONNX Size | CPU Latency | Val `mAP50` | 22-Case Red-Team (`conf=0.50`) | 5 Real Unseen Screenshots | Recommended For |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`ui_privacy_v5_n.onnx`** | `YOLO11n` | `10.37 MB` | `~52 ms` | `0.996` | `20 / 22` (`11/11` zero FP) | `5 / 5` clean (`0.95–0.98`) | Browser WASM, lightweight desktop tools, fast CPU |
+| **`ui_privacy_v5_s.onnx`** | `YOLO11s` | `36.38 MB` | `~92 ms` | `0.995` | **`21 / 22`** (`11/11` zero FP) | `5 / 5` clean (`0.95–0.98`) | High-accuracy desktop / server / agent middleware |
+
+## Label Taxonomy
 
 | ID | Class | Target UI Regions |
 | :-: | :--- | :--- |
 | `0` | `chat_sidebar` | AI assistant conversation histories, Slack/Discord `# channel` sidebars, app session lists |
-| `1` | `contact_list` | IM contact/conversation lists, Direct Messages, and group/server member panels |
+| `1` | `contact_list` | IM contact/conversation lists, Direct Messages, group/server member panels, email client inbox lists |
 | `2` | `project_tree` | IDE file explorers (left or right) and workspace project folder trees |
-| `3` | `browser_tabs` | Browser vertical tab sidebars, horizontal top tab strips, and bookmark bars |
-
-## Highlights
-
-- **Privacy-Safe Synthetic Pipeline (`synth/`)**: Renders realistic single-window, 50/50 split-screen, and multi-window layered desktops via Playwright (with wallpapers, taskbars, floating window shadows, exact Z-order occlusion subtraction, partial drag-crop simulation, embedded chat mini-cards, and targeted hard negatives), exporting pixel-accurate YOLO labels from `getBoundingClientRect()`. Supports multilingual (English + CJK) synthetic UI rendering.
-- **Zero-Heavy-Dependency SDK (`sdk/`)**: Runs locally with only `onnxruntime`, `numpy`, and `Pillow` (no `torch` or `opencv` required). Auto-detects model input size (`640` / `960`), performs class-agnostic NMS, and provides Gaussian blur, pixel mosaic, and solid mask redaction.
-- **Compact & Fast (`v0.3`, YOLO11n @ `960px`)**: `10.37 MB` ONNX model, ~`49 ms` per image on CPU (`CPUExecutionProvider`).
+| `3` | `browser_tabs` | Browser vertical tab sidebars and unified horizontal browser top chrome (tabs + URL bar + bookmark bar) |
 
 ## Quick Start
 
-### 1. Install
+### 1. Install Python Package & CLI
 
 ```bash
 pip install -e .
@@ -32,67 +35,78 @@ pip install -e .
 pip install -e ".[synth]"
 ```
 
-### 2. Detect & Redact Locally
-
-Download `ui_privacy_v3.onnx` from [GitHub Releases](https://github.com/EH670/ui-privacy-redact/releases/tag/v0.3.0-alpha) into `models/`, then run:
+### 2. CLI Usage (Single File or Batch Directory)
 
 ```bash
-python -m sdk.detector \
-  --model models/ui_privacy_v3.onnx \
-  --image screenshot.png \
+# Redact a single screenshot
+ui-privacy-redact \
+  --model models/ui_privacy_v5_n.onnx \
+  --input screenshot.png \
   --out redacted.png \
   --mode blur \
   --conf 0.50
+
+# Batch redact a whole directory, filtering specific categories
+ui-privacy-redact \
+  --model models/ui_privacy_v5_s.onnx \
+  --input ./raw_screenshots/ \
+  --out ./clean_screenshots/ \
+  --categories chat_sidebar,contact_list,browser_tabs \
+  --mode mosaic
 ```
 
-Python API:
+### 3. Python SDK API
 
 ```python
 from PIL import Image
 from sdk import UIPrivacyDetector, redact_image
 
-detector = UIPrivacyDetector("models/ui_privacy_v3.onnx")
+detector = UIPrivacyDetector("models/ui_privacy_v5_n.onnx")
 img = Image.open("screenshot.png")
 detections, elapsed_ms = detector.detect(img, conf_thresh=0.50)
-redacted = redact_image(img, detections, mode="blur")
+redacted = redact_image(img, detections, mode="blur", strength=16)
 redacted.save("redacted.png")
 ```
 
-### 3. Generate Synthetic YOLO Dataset
+### 4. Offline Browser Demo (ONNX Runtime Web / WASM)
+
+Run the zero-build static web app locally (no image data ever leaves your browser):
 
 ```bash
-python -m synth.generate \
-  --count 100 \
-  --out output/dataset_v3 \
-  --format jpg \
-  --workers 4 \
-  --preview-count 16
+python -m http.server -d web 8080
+# Open http://127.0.0.1:8080/index.html
 ```
 
-### 4. Run Adversarial Red-Team Benchmark
+Features:
+- Load any exported `.onnx` weight file directly from disk (or pass `?model=./ui_privacy_v5_n.onnx`)
+- Drag-and-drop or `Ctrl+V` paste screenshots directly from your clipboard
+- Toggle individual privacy categories (`chat_sidebar`, `contact_list`, `project_tree`, `browser_tabs`)
+- **Click any detected box directly on the canvas** to override redaction on/off before exporting PNG
+
+### 5. Synthetic Data, Red-Team Benchmark & Tests
 
 ```bash
-python -m eval.stress_test --model models/ui_privacy_v3.onnx --out output/stress_v3 --conf 0.50
-```
+# Generate synthetic multi-window YOLO dataset locally
+python -m synth.generate --count 100 --out output/dataset_v5 --format jpg --workers 4 --preview-count 16
 
-### 5. Remote GPU Training via Colab CLI
+# Run 22-case adversarial red-team stress test
+python -m eval.stress_test --model models/ui_privacy_v5_s.onnx --out output/stress_v5_s --conf 0.50
 
-```bash
-colab new -s v3 --gpu T4
-colab upload output/synth_v3.tar.gz /content/synth_v3.tar.gz -s v3
-colab exec -s v3 -f colab/train_v3_remote.py --timeout 3600
-colab download /content/ui_privacy_v3.onnx models/ui_privacy_v3.onnx -s v3
-colab stop -s v3
+# Run unit tests & end-to-end Web WASM demo verification
+python -m unittest discover -s tests -v
+python -m eval.verify_web_demo --model models/ui_privacy_v5_n.onnx --image output/stress_v5_n/fn_01_chrome_horiz_tabs.png
 ```
 
 ## Milestones
 
-| Version | Dataset & Model | Validation `mAP50` | Adversarial Red-Team (`conf=0.50`) | Key Progress |
+| Version | Dataset & Model | Val `mAP50` | Red-Team (`conf=0.50`) | Highlights |
 | :--- | :--- | :---: | :---: | :--- |
-| **`v0.1`** | 600 single-window · `YOLO11n @ 640px` | — | — | Validated zero-shot synthetic-to-real transfer on unseen desktop AI/IM apps |
-| **`v0.2`** | 2,000 multi-window · `YOLO11n @ 960px` | `0.940` | `8 / 14` | Added `browser_tabs`, Z-order occlusion subtraction, eliminated web search card & narrow icon rail FPs |
-| **`v0.3`** | 3,000 multi-window · `YOLO11n @ 960px` | `0.966` | `11 / 14` (`18 / 22`) | Added Slack/Discord `# channels`, horizontal top tabs, flipped right-side IDE, embedded chat mini-images, media & design negatives |
-| **`v0.4`** | 3,600 multi-window · `YOLO11n @ 960px` | `0.949` | **`20 / 22`** (**11/11 FP clean**) | Added spreadsheet, file explorer, Steam launcher hard negatives, email inbox, JPEG compression aug, SDK horizontal strip merger & unit tests |
+| **`v0.1`** | 600 single-window · `YOLO11n @ 640px` | — | — | Validated zero-shot synthetic-to-real transfer on unseen AI/IM apps |
+| **`v0.2`** | 2,000 multi-window · `YOLO11n @ 960px` | `0.940` | `8 / 14` | Added `browser_tabs`, Z-order occlusion subtraction, eliminated web search card & icon rail FPs |
+| **`v0.3`** | 3,000 multi-window · `YOLO11n @ 960px` | `0.966` | `11 / 14` (`18 / 22`) | Added Slack/Discord `# channels`, flipped IDE, embedded chat mini-images, media & design negatives |
+| **`v0.4`** | 3,600 multi-window · `YOLO11n @ 960px` | `0.949` | `20 / 22` (`11/11` FP clean) | Added spreadsheet, file explorer, Steam launcher hard negatives, email inbox, JPEG aug, strip merger |
+| **`v0.5`** | 4,200 multi-window · `YOLO11n` + `YOLO11s @ 960px` | **`0.996`** | **`21 / 22`** (`11/11` FP clean) | Unified browser top chrome (tabs + URL + bookmarks -> `browser_tabs` AP50 `0.989`), macOS chrome, dual-tier ONNX |
+| **`v0.6`** | Packaging & Tooling Release | — | — | Pure-frontend offline Web WASM demo (`web/`), `ui-privacy-redact` batch CLI, GitHub Actions CI |
 
 ## License
 

@@ -69,7 +69,13 @@ python -m synth.generate \
   --preview-count 16
 ```
 
-### 4. Build Colab Training Notebook
+### 4. Run Adversarial Red-Team Benchmark
+
+```bash
+python -m eval.stress_test --model models/ui_privacy_v2.onnx --out output/stress_v2 --conf 0.50
+```
+
+### 5. Build Colab Training Notebook
 
 ```bash
 python colab/build_notebook.py

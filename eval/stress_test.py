@@ -400,6 +400,226 @@ def case_fn_light_ide_flipped() -> tuple[str, tuple[int, int]]:
     return _doc("", body), (1440, 820)
 
 
+def case_fp_steam_launcher() -> tuple[str, tuple[int, int]]:
+    """Steam/Epic dark game launcher with left game list + right hero banner (NO private chat/code)."""
+    games = [
+        "Cyberpunk 2077", "Elden Ring", "Baldur's Gate 3", "Hades II", "Hollow Knight",
+        "Counter-Strike 2", "Dota 2", "Portal 2", "Stardew Valley", "Factorio",
+        "Red Dead Redemption 2", "Helldivers 2", "Satisfactory", "Monster Hunter", "Sekiro", "Cities: Skylines",
+    ]
+    grows = "".join(
+        f"<div style='display:flex;align-items:center;gap:8px;padding:5px 10px;background:{'#2a475e' if i==1 else 'transparent'};color:{'#fff' if i==1 else '#b8bcbf'};font-size:12px'>"
+        f"<span style='width:14px;height:14px;border-radius:3px;background:#3d5a73;flex-shrink:0'></span><span class='tr'>{g}</span></div>"
+        for i, g in enumerate(games)
+    )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#1b2838;color:#c7d5e0;display:flex;flex-direction:column">
+      <div style="height:40px;background:#171a21;display:flex;align-items:center;padding:0 18px;gap:22px;font-weight:700">
+        <span>STORE</span><span style="color:#66c0f4">LIBRARY</span><span>COMMUNITY</span>
+      </div>
+      <div style="flex:1;display:flex;overflow:hidden">
+        <aside style="width:240px;background:#1d242e;border-right:1px solid #0e141b;padding:10px 4px;overflow:hidden">
+          <div style="padding:4px 10px 8px;font-size:11px;color:#8f98a0">RECENT GAMES (16)</div>{grows}
+        </aside>
+        <main style="flex:1;background:linear-gradient(180deg,#2a475e 0%,#1b2838 55%);padding:36px">
+          <h1 style="font-size:38px;color:#fff">ELDEN RING</h1>
+          <div style="margin-top:18px;display:flex;align-items:center;gap:18px">
+            <span style="background:#5ba32b;color:#fff;padding:10px 32px;border-radius:4px;font-weight:700">▶ PLAY</span>
+            <span style="color:#8f98a0">PLAY TIME: 142.5 hours · ACHIEVEMENTS: 38/42</span>
+          </div>
+        </main>
+      </div>
+    </div>"""
+    return _doc("", body), (1440, 840)
+
+
+def case_fp_video_editor() -> tuple[str, tuple[int, int]]:
+    """Premiere/DaVinci dark video editor with media bin, preview monitor, and bottom multi-track timeline."""
+    clips = "".join(
+        f"<div style='display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid #2b2b2b;font-size:11px;color:#cbd5e1'>"
+        f"<span style='width:28px;height:18px;background:#3b82f6;border-radius:2px'></span><span class='tr'>A00{i}_C01{i}.mp4</span><span style='margin-left:auto;color:#64748b'>00:1{i}</span></div>"
+        for i in range(1, 10)
+    )
+    tracks = "".join(
+        f"<div style='display:flex;align-items:center;height:30px;border-bottom:1px solid #262626'>"
+        f"<div style='width:80px;padding:0 10px;color:#9ca3af;font-size:11px;border-right:1px solid #333'>{t}</div>"
+        f"<div style='flex:1;display:flex;gap:6px;padding:3px 10px'>"
+        f"<div style='width:220px;height:22px;background:{col};border-radius:3px'></div>"
+        f"<div style='width:340px;height:22px;background:{col};border-radius:3px;opacity:.8'></div></div></div>"
+        for t, col in [("V3", "#6366f1"), ("V2", "#3b82f6"), ("V1", "#2563eb"), ("A1", "#10b981"), ("A2", "#059669")]
+    )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#161616;color:#e5e7eb;display:flex;flex-direction:column">
+      <div style="height:34px;background:#1f1f1f;border-bottom:1px solid #2e2e2e;display:flex;align-items:center;padding:0 14px;font-size:12px">CutEdit Pro — Demo_Trailer_Final.proj</div>
+      <div style="flex:1;display:flex;overflow:hidden">
+        <aside style="width:240px;background:#1c1c1c;border-right:1px solid #2e2e2e;padding:8px">
+          <div style="font-size:11px;color:#9ca3af;margin-bottom:6px">MEDIA POOL</div>{clips}
+        </aside>
+        <main style="flex:1;display:flex;align-items:center;justify-content:center;background:#111">
+          <div style="width:560px;height:315px;background:#000;border:1px solid #333;display:flex;align-items:center;justify-content:center;color:#6b7280">00:01:24:12 · 1080p 60fps</div>
+        </main>
+      </div>
+      <div style="height:180px;background:#1a1a1a;border-top:1px solid #333;display:flex;flex-direction:column">{tracks}</div>
+    </div>"""
+    return _doc("", body), (1440, 860)
+
+
+def case_fp_kanban_board() -> tuple[str, tuple[int, int]]:
+    """Jira/Trello/Linear Kanban board with 4 vertical columns of cards & assignee avatars (NO privacy sidebar)."""
+    cols = []
+    for title, cnt, accent in [("Backlog", 5, "#64748b"), ("In Progress", 4, "#3b82f6"), ("In Review", 4, "#f59e0b"), ("Done", 5, "#10b981")]:
+        cards = "".join(
+            f"<div style='background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px'>"
+            f"<div style='font-weight:600;font-size:12px'>ENG-{200+i}: Improve ONNX throughput</div>"
+            f"<div style='display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#64748b'>"
+            f"<span style='background:{accent}22;color:{accent};padding:2px 6px;border-radius:4px'>P{i%3+1}</span>"
+            f"<span style='width:22px;height:22px;border-radius:50%;background:{accent};color:#fff;display:inline-flex;align-items:center;justify-content:center'>U</span></div></div>"
+            for i in range(cnt)
+        )
+        cols.append(f"<div style='background:#f1f5f9;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px'><div style='font-weight:700;font-size:12px;color:#334155'>{title} ({cnt})</div>{cards}</div>")
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#ffffff;color:#0f172a;display:flex;flex-direction:column">
+      <div style="height:48px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;padding:0 24px;font-weight:700">Sprint 24 Board · Engineering</div>
+      <div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:18px 24px;overflow:hidden">{"".join(cols)}</div>
+    </div>"""
+    return _doc("", body), (1440, 840)
+
+
+def case_fp_notion_wiki_outline() -> tuple[str, tuple[int, int]]:
+    """Public Notion/Confluence documentation wiki with left TOC outline + right article cards."""
+    toc = "".join(
+        f"<div style='padding:5px 10px 5px {10+(i%2)*14}px;color:#525252;font-size:13px'>{x}</div>"
+        for i, x in enumerate(["Overview", "1. System Architecture", "1.1 Preprocessing", "1.2 Inference Engine", "2. Benchmarking", "2.1 CPU Latency", "2.2 DirectML GPU", "3. Deployment", "3.1 Docker Image", "3.2 WASM Bundle", "FAQ & Troubleshooting", "Changelog"])
+    )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#ffffff;color:#171717;display:flex">
+      <aside style="width:240px;background:#fbfbfa;border-right:1px solid #ececeb;padding:18px 10px">
+        <div style="font-weight:700;padding:0 10px 12px;color:#737373;font-size:12px">TABLE OF CONTENTS</div>{toc}
+      </aside>
+      <main style="flex:1;padding:42px 64px;display:flex;flex-direction:column;gap:16px">
+        <h1 style="font-size:32px">Architecture Guide</h1>
+        <div style="background:#f5f5f4;border-radius:8px;padding:16px;color:#404040">💡 All processing executes locally on device with zero cloud uploads.</div>
+        <p style="color:#525252;line-height:1.8;max-width:700px">This handbook covers model export, quantization tradeoffs, and cross-platform ONNX bindings.</p>
+      </main>
+    </div>"""
+    return _doc("", body), (1440, 820)
+
+
+def case_fn_email_client_inbox() -> tuple[str, tuple[int, int]]:
+    """3-pane desktop email client (Outlook/Thunderbird): left folders + MIDDLE inbox list (`contact_list`) + right reader."""
+    emails = [
+        ("HR Benefits Team", "2026 Compensation Review Summary", "Please review the attached confidential statement...", "10:34"),
+        ("AWS Billing", "Invoice Available — Account 4921", "Your monthly statement is ready for download...", "09:12"),
+        ("Sarah Chen", "Re: Contract Redlines v3", "Attached are legal's comments on section 4.2...", "Yesterday"),
+        ("GitHub Security", "[Alert] New SSH key added", "A new SSH public key was added to your account...", "Yesterday"),
+        ("Alex Rivera", "Interview Debrief: Senior ML", "Sharing my notes ahead of the hiring committee...", "Dec 06"),
+        ("Bank Alert", "Wire Transfer Confirmation", "Your outgoing wire transfer has been processed...", "Dec 05"),
+        ("Stripe Receipts", "Receipt #2941-8812", "Thank you for your payment to Cloud Hosting...", "Dec 04"),
+        ("Dr. Lin", "Lab Report Ready in Portal", "Your recent test results are now available...", "Dec 03"),
+        ("IT Helpdesk", "VPN Certificate Renewal", "Your corporate VPN certificate expires in 7 days...", "Dec 02"),
+        ("Ops Pager", "[Resolved] Prod DB Failover", "Primary instance recovered in us-east-1...", "Dec 01"),
+    ]
+    erows = "".join(
+        f"<div style='padding:10px 14px;border-bottom:1px solid #e5e7eb;background:{'#eff6ff' if i==0 else '#fff'}'>"
+        f"<div style='display:flex;justify-content:space-between;font-weight:700;font-size:13px'><span>{s}</span><span style='color:#6b7280;font-weight:400;font-size:11px'>{t}</span></div>"
+        f"<div class='tr' style='font-size:12px;color:#111827;margin-top:2px'>{sub}</div>"
+        f"<div class='tr' style='font-size:11px;color:#6b7280;margin-top:2px'>{prev}</div></div>"
+        for i, (s, sub, prev, t) in enumerate(emails)
+    )
+    folders = "".join(f"<div style='padding:7px 14px;color:#374151;font-weight:{'700' if i==0 else '400'}'>{f}</div>" for i, f in enumerate(["Inbox (14)", "Starred", "Sent", "Drafts (2)", "Archive", "Trash"]))
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;display:flex;background:#ffffff;color:#111827">
+      <aside style="width:185px;background:#f3f4f6;border-right:1px solid #e5e7eb;padding:14px 4px">
+        <div style="margin:0 10px 12px;background:#2563eb;color:#fff;padding:8px;border-radius:8px;text-align:center;font-weight:600">+ New Mail</div>{folders}
+      </aside>
+      <section data-privacy-class="contact_list" style="width:330px;min-width:330px;border-right:1px solid #e5e7eb;overflow:hidden">{erows}</section>
+      <main style="flex:1;padding:28px 36px;display:flex;flex-direction:column;gap:14px">
+        <h2>2026 Compensation Review Summary</h2>
+        <div style="color:#6b7280;font-size:12px">From: HR Benefits Team · Today at 10:34 AM</div>
+        <p style="line-height:1.7;color:#374151">Please find the updated annual review summary in the HR portal.</p>
+      </main>
+    </div>"""
+    return _doc("", body), (1440, 860)
+
+
+def case_fn_feishu_light_3col() -> tuple[str, tuple[int, int]]:
+    """Light-theme Feishu/Lark 3-column messenger: left contact list + right thread/member panel."""
+    chats = [
+        ("核心研发大群", "李工: v0.4 训练集已经生成完毕", "11:20", "5"),
+        ("产品需求评审", "周敏: 下午三点会议室B", "10:55", "2"),
+        ("张伟", "把刚才那份部署脚本发我一下", "10:12", ""),
+        ("CI/CD 通知机器人", "[PASS] main #418 build green", "09:40", ""),
+        ("客户支持一线", "有客户反馈高分屏截图偏差", "昨天", "14"),
+        ("林经理", "OK，明天同步下季度 OKR", "昨天", ""),
+        ("财务审批助手", "您有一条报销单待确认", "周三", "1"),
+        ("安全合规小组", "本地推理无外网请求已通过审计", "周二", ""),
+        ("前端技术交流", "WASM 加载速度优化到 180ms", "周一", ""),
+    ]
+    cols = ["#3370ff", "#00b42a", "#ff7d00", "#722ed1", "#f53f3f"]
+    crows = "".join(
+        f"<div style='display:flex;align-items:center;gap:10px;padding:9px 12px;background:{'#e8f3ff' if i==0 else '#fff'}'>"
+        f"<div style='width:34px;height:34px;border-radius:50%;background:{cols[i%5]};color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0'>{n[0]}</div>"
+        f"<div style='flex:1;min-width:0'><div style='display:flex;justify-content:space-between'><b class='tr'>{n}</b><span style='color:#8f959e;font-size:11px'>{t}</span></div>"
+        f"<div style='display:flex;justify-content:space-between'><span class='tr' style='color:#646a73;font-size:12px'>{p}</span>"
+        f"{f'<span style=\"background:#f54a45;color:#fff;font-size:10px;padding:1px 6px;border-radius:99px\">{u}</span>' if u else ''}</div></div></div>"
+        for i, (n, p, t, u) in enumerate(chats)
+    )
+    mems = "".join(
+        f"<div style='display:flex;align-items:center;gap:8px;padding:6px 12px'>"
+        f"<div style='width:24px;height:24px;border-radius:50%;background:{cols[i%5]};color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center'>{m[0]}</div>"
+        f"<span class='tr'>{m}</span></div>"
+        for i, m in enumerate(["王架构", "李工", "周敏", "张伟", "陈测试", "林经理", "孙运维", "赵前端", "吴算法"])
+    )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;display:flex;background:#ffffff;color:#1f2329">
+      <nav style="width:52px;background:#1f2329"></nav>
+      <aside style="width:270px;background:#ffffff;border-right:1px solid #dee0e3;display:flex;flex-direction:column">
+        <div style="padding:10px;border-bottom:1px solid #dee0e3"><div style="background:#f2f3f5;border-radius:6px;padding:6px 10px;color:#8f959e">搜索消息、联系人</div></div>
+        <div data-privacy-class="contact_list" style="flex:1;overflow:hidden">{crows}</div>
+      </aside>
+      <main style="flex:1;display:flex;flex-direction:column">
+        <div style="height:52px;border-bottom:1px solid #dee0e3;display:flex;align-items:center;padding:0 20px;font-weight:700">核心研发大群 (42)</div>
+        <div style="flex:1;padding:20px;background:#f8f9fb"><div style="background:#fff;padding:10px 14px;border-radius:8px;border:1px solid #dee0e3;display:inline-block">v0.4 训练集已经生成完毕</div></div>
+      </main>
+      <aside data-privacy-class="contact_list" style="width:210px;background:#ffffff;border-left:1px solid #dee0e3;padding-top:10px">
+        <div style="font-size:12px;font-weight:700;color:#646a73;padding:4px 12px 8px">群成员 (42)</div>{mems}
+      </aside>
+    </div>"""
+    return _doc("", body), (1440, 840)
+
+
+def case_fn_jpeg_degraded_ai() -> tuple[str, tuple[int, int]]:
+    """AI chat + project sidebar rendered cleanly, then degraded with heavy JPEG compression + downscale blur."""
+    projs = "".join(f"<div style='padding:5px 10px;color:#9aa3ae'>📁 {p}</div>" for p in ["client-alpha", "billing-v2", "internal-ops", "hr-portal", "secret-keys"])
+    chats = "".join(
+        f"<div style='display:flex;justify-content:space-between;padding:6px 10px;color:#9aa3ae'><span class='tr'>{c}</span><span style='color:#64748b;font-size:11px'>{i+1}h</span></div>"
+        for i, c in enumerate(["Debug OAuth Token Refresh", "Prod DB Password Rotation", "Salary Slip Breakdown", "NAS WireGuard Peer Fix", "Quarterly Tax Estimate", "Private Repo Migration", "Resume Review Final", "Server Outage Postmortem", "Home Network VLAN", "GPU Driver Rollback"])
+    )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;display:flex;background:#262a30;color:#e2e8f0">
+      <aside style="width:270px;background:#1f2328;border-right:1px solid #323842;padding:12px 8px;display:flex;flex-direction:column;gap:10px">
+        <div data-privacy-class="project_tree"><div style="font-size:11px;color:#64748b;padding:4px 10px">Projects</div>{projs}</div>
+        <div data-privacy-class="chat_sidebar" style="flex:1;overflow:hidden"><div style="font-size:11px;color:#64748b;padding:4px 10px">Conversations</div>{chats}</div>
+      </aside>
+      <main style="flex:1;padding:30px"><h3>Compressed Screenshot Stress Test</h3><p style="color:#94a3b8;margin-top:12px">Simulates heavily compressed JPEG screenshots shared through IM apps.</p></main>
+    </div>"""
+    return _doc("", body), (1280, 760)
+
+
+def case_fn_browser_topbar_crop() -> tuple[str, tuple[int, int]]:
+    """Top-half partial screenshot of a light Chrome browser (top tab strip + bookmark bar)."""
+    tabs = ["Gmail (6)", "Synology NAS", "GitHub Private", "Stripe Billing", "AWS Console", "ChatGPT", "Jira Sprint", "Bank Statement", "Colab GPU"]
+    cols = ["#ef4444", "#3b82f6", "#111827", "#6366f1", "#f59e0b", "#10b981"]
+    thtml = "".join(
+        f"<div style='display:flex;align-items:center;gap:6px;padding:6px 10px;background:{'#ffffff' if i==2 else '#dee1e6'};border-radius:8px 8px 0 0;min-width:120px;font-size:11px;border-right:1px solid #cbd5e1'>"
+        f"<span style='width:10px;height:10px;border-radius:2px;background:{cols[i%6]};flex-shrink:0'></span><span class='tr'>{t}</span></div>"
+        for i, t in enumerate(tabs)
+    )
+    bmarks = "".join(f"<span style='font-size:11px;color:#475569'>★ {t}</span>" for t in tabs)
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#ffffff;color:#111827;display:flex;flex-direction:column">
+      <div data-privacy-class="browser_tabs" style="height:36px;background:#dfe3e8;display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{thtml}</div>
+      <div style="height:36px;background:#ffffff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;padding:0 14px;gap:12px">
+        <span>← → ↻</span><div style="flex:1;max-width:660px;background:#f1f5f9;border-radius:99px;padding:4px 14px;color:#475569">https://github.com/org/private-repo/pull/88</div>
+      </div>
+      <div data-privacy-class="browser_tabs" style="height:28px;background:#ffffff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:16px;padding:0 14px;overflow:hidden">{bmarks}</div>
+      <main style="flex:1;padding:28px 48px"><h2>Pull Request #88 · Release Candidate</h2><p style="color:#4b5563;margin-top:10px">Top-half browser crop testing horizontal tab + bookmark redaction in light mode.</p></main>
+    </div>"""
+    return _doc("", body), (1360, 480)
+
+
 ALL_CASES = [
     ("fp_01_chat_embedded_card", "FP_TRAP", case_fp_chat_embedded_card),
     ("fp_02_spreadsheet_table", "FP_TRAP", case_fp_spreadsheet_table),
@@ -408,6 +628,10 @@ ALL_CASES = [
     ("fp_05_windows_explorer", "FP_TRAP", case_fp_windows_explorer),
     ("fp_06_design_inspector", "FP_TRAP", case_fp_design_inspector),
     ("fp_07_code_diff_split", "FP_TRAP", case_fp_code_diff_split),
+    ("fp_08_steam_launcher", "FP_TRAP", case_fp_steam_launcher),
+    ("fp_09_video_editor", "FP_TRAP", case_fp_video_editor),
+    ("fp_10_kanban_board", "FP_TRAP", case_fp_kanban_board),
+    ("fp_11_notion_wiki_toc", "FP_TRAP", case_fp_notion_wiki_outline),
     ("fn_01_chrome_horiz_tabs", "FN_TEST", case_fn_chrome_horizontal_tabs),
     ("fn_02_slack_purple", "FN_TEST", case_fn_slack_purple_sidebar),
     ("fn_03_borderless_dark", "FN_TEST", case_fn_borderless_low_contrast),
@@ -415,6 +639,10 @@ ALL_CASES = [
     ("fn_05_light_wechat", "FN_TEST", case_fn_light_wechat_compact),
     ("fn_06_discord_3col", "FN_TEST", case_fn_discord_3col),
     ("fn_07_light_ide_flipped", "FN_TEST", case_fn_light_ide_flipped),
+    ("fn_08_email_inbox", "FN_TEST", case_fn_email_client_inbox),
+    ("fn_09_feishu_light_3col", "FN_TEST", case_fn_feishu_light_3col),
+    ("fn_10_jpeg_degraded_ai", "FN_TEST", case_fn_jpeg_degraded_ai),
+    ("fn_11_browser_topbar_crop", "FN_TEST", case_fn_browser_topbar_crop),
 ]
 
 
@@ -487,6 +715,14 @@ def main() -> None:
 
             img_path = args.out / f"{name}.png"
             page.screenshot(path=str(img_path))
+            if name == "fn_10_jpeg_degraded_ai":
+                # Simulate real-world IM compression: 0.78x downscale + upscale + quality=55 JPEG
+                raw_im = Image.open(img_path).convert("RGB")
+                small = raw_im.resize((int(vw * 0.78), int(vh * 0.78)), Image.Resampling.BILINEAR)
+                blurry = small.resize((vw, vh), Image.Resampling.BILINEAR)
+                jpg_path = args.out / f"{name}.jpg"
+                blurry.save(jpg_path, "JPEG", quality=55)
+                img_path = jpg_path
             scene = page.evaluate(EXTRACT_SCENE_JS)
             gt_lines = resolve_visible_boxes(scene, (0, 0, vw, vh))
             gt_boxes: list[tuple[int, tuple[int, int, int, int]]] = []

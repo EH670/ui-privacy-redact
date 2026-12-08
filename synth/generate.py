@@ -230,7 +230,8 @@ def _worker_generate_chunk(
             shot_kwargs: dict = {"path": str(img_path)}
             if ext == "jpg":
                 shot_kwargs["type"] = "jpeg"
-                shot_kwargs["quality"] = rng.choice([88, 92, 95])
+                # 20% of images use heavier real-world IM compression (quality 58..78)
+                shot_kwargs["quality"] = rng.choice([58, 68, 76]) if rng.random() < 0.20 else rng.choice([88, 92, 95])
 
             do_crop = rng.random() < crop_ratio
             if do_crop:
@@ -246,6 +247,16 @@ def _worker_generate_chunk(
                 crop_rect = (0, 0, vw, vh)
 
             page.screenshot(**shot_kwargs)
+
+            # Occasional mild downscale-upscale blur to simulate DPI scaling / compressed shares
+            if ext == "jpg" and rng.random() < 0.12:
+                with Image.open(img_path) as im:
+                    iw, ih = im.size
+                    factor = rng.choice([0.78, 0.85])
+                    blurry = im.resize((max(32, int(iw * factor)), max(32, int(ih * factor))), Image.Resampling.BILINEAR).resize(
+                        (iw, ih), Image.Resampling.BILINEAR
+                    )
+                    blurry.save(img_path, "JPEG", quality=rng.choice([65, 78]))
 
             yolo_lines = resolve_visible_boxes(scene_data, crop_rect)
             lbl_path.write_text("\n".join(yolo_lines) + ("\n" if yolo_lines else ""), encoding="utf-8")

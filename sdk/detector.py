@@ -1,7 +1,7 @@
 """Pure-local ONNX Runtime detector & redactor (no torch/cv2 required).
 
 Usage:
-    python -m sdk.detector --model models/ui_privacy_v1.onnx --image test.png --out out_blur.png
+    python -m sdk.detector --model models/ui_privacy_v3.onnx --image test.png --out out_blur.png
 """
 
 from __future__ import annotations
@@ -17,6 +17,13 @@ import onnxruntime as ort
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from synth.taxonomy import ID_TO_CLASS
+
+DEFAULT_CLASS_THRESHOLDS: dict[str, float] = {
+    "chat_sidebar": 0.50,
+    "contact_list": 0.50,
+    "project_tree": 0.50,
+    "browser_tabs": 0.35,
+}
 
 
 @dataclass
@@ -65,6 +72,59 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, iou_thresh: float = 0.45) -> lis
     return keep
 
 
+def merge_horizontal_tab_strips(
+    detections: list[Detection],
+    max_strip_height: int = 64,
+    max_x_gap: int = 120,
+    min_y_overlap_ratio: float = 0.45,
+) -> list[Detection]:
+    """Merge fragmented horizontal `browser_tabs` detections belonging to the same top bar.
+
+    Ultra-wide thin strips (aspect ratio > 20:1, such as Chrome tab bars and bookmark bars)
+    are frequently predicted as 2-3 adjacent horizontal segments by single-stage detectors.
+    """
+    strips: list[Detection] = []
+    others: list[Detection] = []
+    for d in detections:
+        x1, y1, x2, y2 = d.bbox
+        w, h = x2 - x1, y2 - y1
+        if d.category == "browser_tabs" and h <= max_strip_height and w >= h * 2.5:
+            strips.append(d)
+        else:
+            others.append(d)
+
+    if len(strips) <= 1:
+        return detections
+
+    strips.sort(key=lambda d: (d.bbox[1], d.bbox[0]))
+    merged: list[Detection] = []
+    for cur in strips:
+        cx1, cy1, cx2, cy2 = cur.bbox
+        ch = max(1, cy2 - cy1)
+        placed = False
+        for idx, m in enumerate(merged):
+            mx1, my1, mx2, my2 = m.bbox
+            mh = max(1, my2 - my1)
+            y_inter = max(0, min(cy2, my2) - max(cy1, my1))
+            y_ratio = y_inter / min(ch, mh)
+            x_gap = max(0, max(cx1 - mx2, mx1 - cx2))
+            if y_ratio >= min_y_overlap_ratio and x_gap <= max_x_gap:
+                merged[idx] = Detection(
+                    class_id=m.class_id,
+                    category=m.category,
+                    confidence=round(max(m.confidence, cur.confidence), 4),
+                    bbox=(min(mx1, cx1), min(my1, cy1), max(mx2, cx2), max(my2, cy2)),
+                )
+                placed = True
+                break
+        if not placed:
+            merged.append(cur)
+
+    result = others + merged
+    result.sort(key=lambda d: d.confidence, reverse=True)
+    return result
+
+
 class UIPrivacyDetector:
     def __init__(self, model_path: str | Path, imgsz: int | None = None) -> None:
         self.model_path = Path(model_path)
@@ -84,12 +144,19 @@ class UIPrivacyDetector:
     def detect(
         self,
         image: Image.Image | str | Path,
-        conf_thresh: float = 0.25,
+        conf_thresh: float = 0.50,
         iou_thresh: float = 0.45,
         categories: set[str] | None = None,
+        class_thresholds: dict[str, float] | None = None,
+        merge_strips: bool = True,
     ) -> tuple[list[Detection], float]:
         img = Image.open(image).convert("RGB") if not isinstance(image, Image.Image) else image.convert("RGB")
         orig_w, orig_h = img.size
+
+        eff_thresholds = {c.name: conf_thresh for c in ID_TO_CLASS.values()}
+        if class_thresholds:
+            eff_thresholds.update(class_thresholds)
+        min_thresh = min(eff_thresholds.values())
 
         t0 = time.perf_counter()
         tensor, scale, (pad_w, pad_h) = _letterbox(img, self.imgsz)
@@ -98,17 +165,18 @@ class UIPrivacyDetector:
 
         dets: list[Detection] = []
 
-        # Case 1: Ultralytics end-to-end / nms=True output: (1, N, 6) -> [x1, y1, x2, y2, score, cls]
+        # Case 1: End-to-end / nms=True output: (1, N, 6) -> [x1, y1, x2, y2, score, cls]
         if raw.ndim == 3 and raw.shape[2] == 6:
-            preds = raw[0]
-            for row in preds:
+            for row in raw[0]:
                 score = float(row[4])
-                if score < conf_thresh:
+                if score < min_thresh:
                     continue
                 cls_id = int(round(float(row[5])))
                 if cls_id not in ID_TO_CLASS:
                     continue
                 cat = ID_TO_CLASS[cls_id].name
+                if score < eff_thresholds.get(cat, conf_thresh):
+                    continue
                 if categories and cat not in categories:
                     continue
                 x1 = int(np.clip((row[0] - pad_w) / scale, 0, orig_w))
@@ -117,16 +185,18 @@ class UIPrivacyDetector:
                 y2 = int(np.clip((row[3] - pad_h) / scale, 0, orig_h))
                 if x2 > x1 and y2 > y1:
                     dets.append(Detection(cls_id, cat, round(score, 4), (x1, y1, x2, y2)))
+            if merge_strips:
+                dets = merge_horizontal_tab_strips(dets)
             return dets, round(elapsed_ms, 2)
 
         # Case 2: Standard Ultralytics YOLO11 output: (1, 4 + num_classes, num_anchors)
-        preds = raw[0].T  # (num_anchors, 4 + C)
+        preds = raw[0].T
         xywh = preds[:, :4]
         cls_scores = preds[:, 4:]
         cls_ids = np.argmax(cls_scores, axis=1)
         scores = cls_scores[np.arange(len(preds)), cls_ids]
 
-        mask = scores >= conf_thresh
+        mask = scores >= min_thresh
         xywh, scores, cls_ids = xywh[mask], scores[mask], cls_ids[mask]
         if len(scores) == 0:
             return [], round(elapsed_ms, 2)
@@ -137,13 +207,16 @@ class UIPrivacyDetector:
         boxes[:, 2] = xywh[:, 0] + xywh[:, 2] / 2.0
         boxes[:, 3] = xywh[:, 1] + xywh[:, 3] / 2.0
 
-        # Class-agnostic NMS (prevents overlapping duplicate boxes across classes)
+        # Class-agnostic NMS
         keep = _nms(boxes, scores, iou_thresh=iou_thresh)
         for j in keep:
             cid = int(cls_ids[j])
             if cid not in ID_TO_CLASS:
                 continue
             cat = ID_TO_CLASS[cid].name
+            sc = float(scores[j])
+            if sc < eff_thresholds.get(cat, conf_thresh):
+                continue
             if categories and cat not in categories:
                 continue
             x1 = int(np.clip((boxes[j, 0] - pad_w) / scale, 0, orig_w))
@@ -151,8 +224,10 @@ class UIPrivacyDetector:
             x2 = int(np.clip((boxes[j, 2] - pad_w) / scale, 0, orig_w))
             y2 = int(np.clip((boxes[j, 3] - pad_h) / scale, 0, orig_h))
             if x2 > x1 and y2 > y1:
-                dets.append(Detection(cid, cat, round(float(scores[j]), 4), (x1, y1, x2, y2)))
+                dets.append(Detection(cid, cat, round(sc, 4), (x1, y1, x2, y2)))
 
+        if merge_strips:
+            dets = merge_horizontal_tab_strips(dets)
         dets.sort(key=lambda d: d.confidence, reverse=True)
         return dets, round(elapsed_ms, 2)
 
@@ -201,14 +276,28 @@ def main() -> None:
     parser.add_argument("--image", type=Path, required=True, help="Input screenshot path.")
     parser.add_argument("--out", type=Path, required=True, help="Output redacted image path.")
     parser.add_argument("--mode", choices=["blur", "mosaic", "solid"], default="blur")
-    parser.add_argument("--conf", type=float, default=0.25)
+    parser.add_argument("--strength", type=int, default=16, help="Blur radius or mosaic block size.")
+    parser.add_argument("--conf", type=float, default=0.50, help="Base confidence threshold.")
+    parser.add_argument(
+        "--categories",
+        type=str,
+        default="",
+        help="Optional comma-separated whitelist (e.g. chat_sidebar,contact_list).",
+    )
+    parser.add_argument("--no-merge-strips", action="store_true", help="Disable horizontal tab strip merging.")
     parser.add_argument("--draw-boxes", action="store_true")
     args = parser.parse_args()
 
+    cats = {c.strip() for c in args.categories.split(",") if c.strip()} or None
     detector = UIPrivacyDetector(args.model)
     img = Image.open(args.image).convert("RGB")
-    dets, ms = detector.detect(img, conf_thresh=args.conf)
-    result = redact_image(img, dets, mode=args.mode, draw_boxes=args.draw_boxes)
+    dets, ms = detector.detect(
+        img,
+        conf_thresh=args.conf,
+        categories=cats,
+        merge_strips=not args.no_merge_strips,
+    )
+    result = redact_image(img, dets, mode=args.mode, strength=args.strength, draw_boxes=args.draw_boxes)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result.save(args.out)
 
@@ -216,6 +305,7 @@ def main() -> None:
         json.dumps(
             {
                 "providers": detector.providers,
+                "imgsz": detector.imgsz,
                 "inference_ms": ms,
                 "detections": [asdict(d) for d in dets],
                 "saved_to": str(args.out),

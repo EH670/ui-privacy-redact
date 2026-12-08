@@ -536,19 +536,24 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
 
 def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
     """Classic Chrome / Edge / Firefox horizontal multi-tab strip + optional bookmark bar (`browser_tabs`)."""
-    t = rng.choice([THEMES[2], THEMES[4], THEMES[7], THEMES[8], THEMES[9]])
-    n_tabs = rng.randint(7, 14)
+    t = rng.choice([THEMES[2], THEMES[4], THEMES[5], THEMES[7], THEMES[8], THEMES[9]])
+    n_tabs = rng.randint(8, 15)
     tabs = rng.sample(BROWSER_TAB_TITLES, k=min(n_tabs, len(BROWSER_TAB_TITLES)))
     act = rng.randint(0, len(tabs) - 1)
     tab_html = "".join(
         f'<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px 8px 0 0;'
         f'background:{"var(--bs)" if i==act else "transparent"};color:{"var(--t1)" if i==act else "var(--t2)"};'
-        f'min-width:95px;max-width:150px;font-size:.84em;border-right:1px solid var(--bd)">'
+        f'min-width:95px;max-width:145px;font-size:.84em;border-right:1px solid var(--bd)">'
         f'{_favicon_dot(i)}<span class="tr">{html.escape(title)}</span></div>'
         for i, title in enumerate(tabs)
     )
-    show_bm = rng.random() < 0.75
-    bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2)">{_favicon_dot(i+3)}{b}</span>' for i, b in enumerate(rng.sample(BOOKMARK_ITEMS, k=10)))
+    show_bm = rng.random() < 0.85
+    use_star_bm = rng.random() < 0.45
+    bm_list = rng.sample(BOOKMARK_ITEMS, k=min(11, len(BOOKMARK_ITEMS)))
+    if use_star_bm:
+        bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2);flex-shrink:0">★ {b}</span>' for b in bm_list)
+    else:
+        bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2);flex-shrink:0">{_favicon_dot(i+3)}{b}</span>' for i, b in enumerate(bm_list))
     bm_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden" data-privacy-class="browser_tabs">{bmarks}</div>' if show_bm else ""
 
     inner = _inner_web_search_card(rng, dark_bg=(t in DARK_THEMES)) if rng.random() < 0.45 else _inner_docs_content(rng)
@@ -562,6 +567,37 @@ def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
       <div class="main">{inner}</div>
     </div>'''
     return body, t, "Chrome Browser"
+
+
+def build_email_client(rng: random.Random) -> tuple[str, Theme, str]:
+    """3-pane Outlook / Thunderbird / Apple Mail desktop inbox (`contact_list` middle pane)."""
+    t = rng.choice([THEMES[8], THEMES[9], THEMES[0], THEMES[5]])
+    subjects = sample_conversation_titles(rng, 12, rng.choice(["en", "mixed"]))
+    senders = [n for n, _, _, _ in rng.sample(IM_CONTACTS, k=12)]
+    erows = "".join(
+        f'<div style="padding:10px 13px;border-bottom:1px solid var(--bd);background:{"var(--ba)" if i==0 else "transparent"}">'
+        f'<div style="display:flex;justify-content:space-between;font-weight:700;font-size:.94em"><span class="tr">{html.escape(senders[i])}</span><span class="ts">{rng.choice(REL_TIMESTAMPS)}</span></div>'
+        f'<div class="tr" style="color:var(--t1);font-size:.88em;margin-top:2px">{html.escape(subjects[i])}</div>'
+        f'<div class="tr" style="color:var(--t2);font-size:.82em;margin-top:2px">Please review the updated document attached to this thread...</div></div>'
+        for i in range(12)
+    )
+    folders = "".join(
+        f'<div class="row{" act" if i==0 else ""}" style="padding:6px 12px">{f}</div>'
+        for i, f in enumerate(["Inbox (18)", "Starred", "Sent", "Drafts (2)", "Archive", "Spam", "Trash"])
+    )
+    body = f'''<div class="win-body">
+      <aside class="side" style="width:175px;min-width:175px;padding:12px 6px;gap:4px">
+        <div style="margin:0 6px 8px;background:var(--ac);color:#fff;padding:7px;border-radius:7px;text-align:center;font-weight:600">+ Compose</div>
+        {folders}
+      </aside>
+      <section class="side" style="width:{rng.randint(290, 350)}px;min-width:280px" data-privacy-class="contact_list">{erows}</section>
+      <main class="main" style="padding:26px 34px;gap:14px">
+        <h2>{html.escape(subjects[0])}</h2>
+        <div style="color:var(--tm);font-size:.86em">From: {html.escape(senders[0])} · Today</div>
+        <p style="color:var(--t2);line-height:1.7">Attached is the summary for review prior to next week's release milestone.</p>
+      </main>
+    </div>'''
+    return body, t, "Mail Client"
 
 
 # ---------------------------------------------------------------------------
@@ -755,22 +791,121 @@ def build_neg_github_or_terminal(rng: random.Random) -> tuple[str, Theme, str]:
     return body, t, "Terminal"
 
 
+def build_neg_spreadsheet_table(rng: random.Random) -> tuple[str, Theme, str]:
+    """Excel / Airtable / Notion dense multi-column data table with timestamps & status pills (HARD NEGATIVE)."""
+    t = rng.choice([THEMES[8], THEMES[9], THEMES[0], THEMES[5]])
+    statuses = [("In Progress", "#2563eb"), ("Done", "#10b981"), ("Review", "#f59e0b"), ("Blocked", "#ef4444")]
+    rows = "".join(
+        f'<tr><td style="padding:7px 10px;border-bottom:1px solid var(--bd);color:var(--tm)">{i}</td>'
+        f'<td style="padding:7px 10px;border-bottom:1px solid var(--bd)"><b>ITEM-{100+i}</b> Pipeline milestone task #{i}</td>'
+        f'<td style="padding:7px 10px;border-bottom:1px solid var(--bd)"><span style="background:{statuses[i%4][1]}22;color:{statuses[i%4][1]};padding:2px 8px;border-radius:99px;font-size:.82em">{statuses[i%4][0]}</span></td>'
+        f'<td style="padding:7px 10px;border-bottom:1px solid var(--bd)">P{(i%3)+1}</td>'
+        f'<td style="padding:7px 10px;border-bottom:1px solid var(--bd);color:var(--tm)">{i}h ago</td></tr>'
+        for i in range(1, 22)
+    )
+    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div class="hdr" style="background:var(--bs)"><span>Q4 Engineering Tracker</span><span style="font-size:.86em;color:var(--t2)">File · Filter · Sort · Export</span></div>
+      <div style="flex:1;padding:10px 18px;overflow:hidden">
+        <table style="width:100%;border-collapse:collapse">
+          <thead><tr style="text-align:left;color:var(--tm);border-bottom:2px solid var(--bd)">
+            <th style="padding:7px 10px">#</th><th style="padding:7px 10px">Task Name</th><th style="padding:7px 10px">Status</th><th style="padding:7px 10px">Priority</th><th style="padding:7px 10px">Updated</th>
+          </tr></thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+    </div>'''
+    return body, t, "Spreadsheet Tracker"
+
+
+def build_neg_file_explorer(rng: random.Random) -> tuple[str, Theme, str]:
+    """Windows 11 Explorer / macOS Finder with Quick Access nav + file detail table (HARD NEGATIVE)."""
+    t = rng.choice([THEMES[4], THEMES[5], THEMES[8], THEMES[10]])
+    nav = "".join(
+        f'<div class="row" style="padding:5px 10px">{ICO_FOLDER}<span>{x}</span></div>'
+        for x in ["Home", "Desktop", "Downloads", "Documents", "Pictures", "Music", "Videos", "Local Disk (C:)", "Data (D:)"]
+    )
+    exts = [("report", "PDF Document"), ("archive", "ZIP Archive"), ("dataset", "CSV File"), ("build", "Executable")]
+    files = "".join(
+        f'<tr><td style="padding:6px 10px;display:flex;align-items:center;gap:7px">{ICO_FILE}<span>{exts[i%4][0]}_2026_{i:02d}.{exts[i%4][1][:3].lower()}</span></td>'
+        f'<td style="padding:6px 10px;color:var(--tm)">2026/12/0{(i%8)+1} 14:2{i%9}</td>'
+        f'<td style="padding:6px 10px;color:var(--tm)">{exts[i%4][1]}</td>'
+        f'<td style="padding:6px 10px;color:var(--tm)">{120+i*19} KB</td></tr>'
+        for i in range(1, 19)
+    )
+    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div style="height:40px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 14px;gap:12px">
+        <span>← → ↑</span><div class="box" style="flex:1;padding:3px 12px">This PC &gt; Documents &gt; Releases</div>
+      </div>
+      <div class="win-body">
+        <aside class="side" style="width:205px;min-width:205px;padding:10px 6px">{nav}</aside>
+        <main class="main" style="padding:10px 14px">
+          <table style="width:100%;border-collapse:collapse">
+            <thead><tr style="text-align:left;color:var(--tm);border-bottom:1px solid var(--bd)">
+              <th style="padding:6px 10px">Name</th><th style="padding:6px 10px">Date modified</th><th style="padding:6px 10px">Type</th><th style="padding:6px 10px">Size</th>
+            </tr></thead>
+            <tbody>{files}</tbody>
+          </table>
+        </main>
+      </div>
+    </div>'''
+    return body, t, "File Explorer"
+
+
+def build_neg_game_launcher(rng: random.Random) -> tuple[str, Theme, str]:
+    """Steam / Epic / Store dark game library with left game list + right hero banner + PLAY button (HARD NEGATIVE)."""
+    t = rng.choice([THEMES[7], THEMES[6], THEMES[4]])
+    games = [
+        "Elden Ring", "Cyberpunk 2077", "Hades II", "Factorio", "Hollow Knight",
+        "Portal 2", "Stardew Valley", "Counter-Strike 2", "Dota 2", "Sekiro",
+        "Satisfactory", "Helldivers 2", "Subnautica", "Terraria", "Baldur's Gate 3", "Celeste",
+    ]
+    act = rng.randint(0, 4)
+    grows = "".join(
+        f'<div class="row{" act" if i==act else ""}" style="padding:5px 10px;font-size:.9em">'
+        f'<span style="width:14px;height:14px;border-radius:3px;background:{AVATAR_PALETTES[i%len(AVATAR_PALETTES)][0]};flex-shrink:0"></span>'
+        f'<span class="tr">{g}</span></div>'
+        for i, g in enumerate(games)
+    )
+    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div style="height:38px;background:var(--br);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 18px;gap:20px;font-weight:700;font-size:.9em">
+        <span>STORE</span><span style="color:var(--ac)">LIBRARY</span><span>COMMUNITY</span>
+      </div>
+      <div class="win-body">
+        <aside class="side" style="width:235px;min-width:235px;padding:10px 4px;overflow:hidden">
+          <div class="sh"><span>RECENT GAMES ({len(games)})</span></div>{grows}
+        </aside>
+        <main class="main" style="padding:36px;background:linear-gradient(180deg,var(--ba) 0%,var(--bm) 55%);gap:16px">
+          <h1 style="font-size:2.4em;color:#fff">{games[act].upper()}</h1>
+          <div style="display:flex;align-items:center;gap:18px">
+            <span style="background:#5ba32b;color:#fff;padding:9px 28px;border-radius:5px;font-weight:700">▶ PLAY</span>
+            <span style="color:var(--t2)">PLAY TIME: {rng.randint(12, 240)} hrs · ACHIEVEMENTS: 34/42</span>
+          </div>
+        </main>
+      </div>
+    </div>'''
+    return body, t, "Game Library"
+
+
 POSITIVE_BUILDERS = [
-    (build_ai_workspace, 0.21),
-    (build_im_desktop, 0.21),
-    (build_channel_workspace, 0.16),
-    (build_ide_workspace, 0.16),
-    (build_browser_vertical_tabs, 0.13),
-    (build_browser_horizontal_tabs, 0.13),
+    (build_ai_workspace, 0.19),
+    (build_im_desktop, 0.19),
+    (build_channel_workspace, 0.14),
+    (build_ide_workspace, 0.14),
+    (build_browser_vertical_tabs, 0.12),
+    (build_browser_horizontal_tabs, 0.14),
+    (build_email_client, 0.08),
 ]
 
 NEGATIVE_BUILDERS = [
-    (build_neg_web_card, 0.20),
-    (build_neg_icon_rail_app, 0.18),
-    (build_neg_nav_app, 0.14),
-    (build_neg_media_player, 0.20),
-    (build_neg_design_tool, 0.16),
-    (build_neg_github_or_terminal, 0.12),
+    (build_neg_web_card, 0.13),
+    (build_neg_icon_rail_app, 0.12),
+    (build_neg_nav_app, 0.10),
+    (build_neg_media_player, 0.13),
+    (build_neg_design_tool, 0.11),
+    (build_neg_spreadsheet_table, 0.14),
+    (build_neg_file_explorer, 0.12),
+    (build_neg_game_launcher, 0.10),
+    (build_neg_github_or_terminal, 0.05),
 ]
 
 

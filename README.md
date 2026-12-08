@@ -87,11 +87,12 @@ colab stop -s v3
 
 ## Milestones
 
-| Version | Dataset & Resolution | Validation `mAP50` | 14-Case Red-Team (`conf=0.50`) | Key Progress |
+| Version | Dataset & Model | Validation `mAP50` | Adversarial Red-Team (`conf=0.50`) | Key Progress |
 | :--- | :--- | :---: | :---: | :--- |
-| **`v0.1`** | 600 single-window @ `640px` | — | — | Validated zero-shot synthetic-to-real transfer on unseen desktop AI/IM apps |
-| **`v0.2`** | 2,000 multi-window @ `960px` | `0.940` | `8 / 14` | Added `browser_tabs`, Z-order occlusion subtraction, eliminated web search card & narrow icon rail FPs |
-| **`v0.3`** | 3,000 multi-window @ `960px` | **`0.966`** | **`11 / 14`** | Added Slack/Discord `# channels`, horizontal top tabs, flipped right-side IDE, embedded chat mini-images, media player & design tool hard negatives; **5/5 real unseen screenshots clean at `conf=0.25`** |
+| **`v0.1`** | 600 single-window · `YOLO11n @ 640px` | — | — | Validated zero-shot synthetic-to-real transfer on unseen desktop AI/IM apps |
+| **`v0.2`** | 2,000 multi-window · `YOLO11n @ 960px` | `0.940` | `8 / 14` | Added `browser_tabs`, Z-order occlusion subtraction, eliminated web search card & narrow icon rail FPs |
+| **`v0.3`** | 3,000 multi-window · `YOLO11n @ 960px` | `0.966` | `11 / 14` (`18 / 22`) | Added Slack/Discord `# channels`, horizontal top tabs, flipped right-side IDE, embedded chat mini-images, media & design negatives |
+| **`v0.4`** | 3,600 multi-window · `YOLO11n @ 960px` | `0.949` | **`20 / 22`** (**11/11 FP clean**) | Added spreadsheet, file explorer, Steam launcher hard negatives, email inbox, JPEG compression aug, SDK horizontal strip merger & unit tests |
 
 ## License
 

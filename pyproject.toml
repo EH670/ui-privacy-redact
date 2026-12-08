@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ui-privacy-redact"
+version = "0.2.0"
+description = "Offline ONNX detector & synthetic dataset generator for UI privacy regions (chat sidebars, contact lists, project trees, browser tabs)."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "onnxruntime>=1.18",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+synth = [
+    "playwright>=1.45",
+]
+
+[tool.setuptools.packages.find]
+include = ["sdk*", "synth*"]

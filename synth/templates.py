@@ -516,13 +516,16 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
     else:
         inner_html = _inner_docs_content(rng)
 
-    bmark_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden" data-privacy-class="browser_tabs">{bmarks}</div>' if show_bookmarks else ""
+    bmark_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden">{bmarks}</div>' if show_bookmarks else ""
+    top_chrome_attr = ' data-privacy-class="browser_tabs"' if show_bookmarks else ""
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
-      <div style="height:34px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
-        <span style="color:var(--tm)">← → ↻</span>
-        <div class="box" style="flex:1;max-width:680px;padding:3px 12px;border-radius:99px;font-size:.86em">https://www.example-check.io/lookup/status</div>
+      <div{top_chrome_attr}>
+        <div style="height:34px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
+          <span style="color:var(--tm)">← → ↻</span>
+          <div class="box" style="flex:1;max-width:680px;padding:3px 12px;border-radius:99px;font-size:.86em">https://www.example-check.io/lookup/status</div>
+        </div>
+        {bmark_bar}
       </div>
-      {bmark_bar}
       <div class="win-body">
         <aside class="side" style="width:{vtab_w}px;min-width:{vtab_w}px;padding:8px 6px;gap:6px" data-privacy-class="browser_tabs">
           <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding-bottom:6px;border-bottom:1px solid var(--bd)">{pinned}</div>
@@ -535,7 +538,7 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
 
 
 def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
-    """Classic Chrome / Edge / Firefox horizontal multi-tab strip + optional bookmark bar (`browser_tabs`)."""
+    """Classic Chrome / Edge / Firefox unified top browser chrome (tabs + URL + bookmarks -> `browser_tabs`)."""
     t = rng.choice([THEMES[2], THEMES[4], THEMES[5], THEMES[7], THEMES[8], THEMES[9]])
     n_tabs = rng.randint(8, 15)
     tabs = rng.sample(BROWSER_TAB_TITLES, k=min(n_tabs, len(BROWSER_TAB_TITLES)))
@@ -554,16 +557,18 @@ def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
         bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2);flex-shrink:0">★ {b}</span>' for b in bm_list)
     else:
         bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2);flex-shrink:0">{_favicon_dot(i+3)}{b}</span>' for i, b in enumerate(bm_list))
-    bm_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden" data-privacy-class="browser_tabs">{bmarks}</div>' if show_bm else ""
+    bm_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden">{bmarks}</div>' if show_bm else ""
 
     inner = _inner_web_search_card(rng, dark_bg=(t in DARK_THEMES)) if rng.random() < 0.45 else _inner_docs_content(rng)
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
-      <div style="height:36px;background:var(--br);display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden" data-privacy-class="browser_tabs">{tab_html}</div>
-      <div style="height:36px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
-        <span style="color:var(--tm)">← → ↻</span>
-        <div class="box" style="flex:1;max-width:720px;padding:3px 12px;border-radius:99px;font-size:.86em">https://docs.example.org/guides/quickstart</div>
+      <div data-privacy-class="browser_tabs">
+        <div style="height:36px;background:var(--br);display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{tab_html}</div>
+        <div style="height:36px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
+          <span style="color:var(--tm)">← → ↻</span>
+          <div class="box" style="flex:1;max-width:720px;padding:3px 12px;border-radius:99px;font-size:.86em">https://docs.example.org/guides/quickstart</div>
+        </div>
+        {bm_bar}
       </div>
-      {bm_bar}
       <div class="main">{inner}</div>
     </div>'''
     return body, t, "Chrome Browser"
@@ -887,13 +892,13 @@ def build_neg_game_launcher(rng: random.Random) -> tuple[str, Theme, str]:
 
 
 POSITIVE_BUILDERS = [
-    (build_ai_workspace, 0.19),
-    (build_im_desktop, 0.19),
+    (build_ai_workspace, 0.18),
+    (build_im_desktop, 0.22),
     (build_channel_workspace, 0.14),
     (build_ide_workspace, 0.14),
     (build_browser_vertical_tabs, 0.12),
-    (build_browser_horizontal_tabs, 0.14),
-    (build_email_client, 0.08),
+    (build_browser_horizontal_tabs, 0.13),
+    (build_email_client, 0.07),
 ]
 
 NEGATIVE_BUILDERS = [
@@ -923,16 +928,27 @@ def _wrap_window(
     title: str,
     inner_html: str,
     floating: bool,
+    macos_chrome: bool = False,
 ) -> str:
     x, y, w, h = rect
     cls = "win floating" if floating else "win"
     style = f"left:{x}px;top:{y}px;width:{w}px;height:{h}px;z-index:{z_index};{_theme_vars(theme, font_size)}"
-    titlebar = (
-        f'<div class="win-bar"><span class="tr">{html.escape(title)}</span>'
-        f'<span class="win-btns"><span>—</span><span>□</span><span>×</span></span></div>'
-        if floating
-        else ""
-    )
+    if floating:
+        if macos_chrome:
+            dots = (
+                '<span style="display:flex;gap:6px;align-items:center">'
+                '<span style="width:11px;height:11px;border-radius:50%;background:#ff5f56"></span>'
+                '<span style="width:11px;height:11px;border-radius:50%;background:#ffbd2e"></span>'
+                '<span style="width:11px;height:11px;border-radius:50%;background:#27c93f"></span></span>'
+            )
+            titlebar = f'<div class="win-bar">{dots}<span class="tr">{html.escape(title)}</span><span style="width:45px"></span></div>'
+        else:
+            titlebar = (
+                f'<div class="win-bar"><span class="tr">{html.escape(title)}</span>'
+                f'<span class="win-btns"><span>—</span><span>□</span><span>×</span></span></div>'
+            )
+    else:
+        titlebar = ""
     return f'<div class="{cls}" data-win-id="{win_id}" data-z="{z_index}" style="{style}">{titlebar}{inner_html}</div>'
 
 
@@ -988,12 +1004,15 @@ def render_scene(rng: random.Random, vw: int, vh: int) -> tuple[str, dict]:
         fh = rng.randint(int(usable_h * 0.56), int(usable_h * 0.84))
         fx = rng.randint(int(vw * 0.06), max(int(vw * 0.08), vw - fw - 16))
         fy = rng.randint(int(usable_h * 0.08), max(int(usable_h * 0.10), usable_h - fh - 12))
-        windows_html.append(_wrap_window("w1", 10, (fx, fy, fw, fh), th1, rng.choice([12, 13]), title1, inner1, True))
+        windows_html.append(
+            _wrap_window("w1", 10, (fx, fy, fw, fh), th1, rng.choice([12, 13]), title1, inner1, True, rng.random() < 0.35)
+        )
         tags.append(f"fg:{fg_fn.__name__}")
 
     else:
         n_wins = rng.choices([2, 3], weights=[0.75, 0.25], k=1)[0]
         all_pool = POSITIVE_BUILDERS + [(fn, w * 0.8) for fn, w in NEGATIVE_BUILDERS]
+        use_mac = rng.random() < 0.35
         for idx in range(n_wins):
             fn = _pick_weighted(rng, all_pool)
             inner, th, title = fn(rng)
@@ -1006,7 +1025,7 @@ def render_scene(rng: random.Random, vw: int, vh: int) -> tuple[str, dict]:
                 fx = rng.randint(int(vw * 0.20), max(int(vw * 0.22), vw - fw - 14))
                 fy = rng.randint(int(usable_h * 0.10), max(int(usable_h * 0.12), usable_h - fh - 12))
             windows_html.append(
-                _wrap_window(f"w{idx}", (idx + 1) * 10, (fx, fy, fw, fh), th, rng.choice([12, 13]), title, inner, True)
+                _wrap_window(f"w{idx}", (idx + 1) * 10, (fx, fy, fw, fh), th, rng.choice([12, 13]), title, inner, True, use_mac)
             )
             tags.append(f"w{idx}:{fn.__name__}")
 

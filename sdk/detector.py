@@ -74,7 +74,7 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, iou_thresh: float = 0.45) -> lis
 
 def merge_horizontal_tab_strips(
     detections: list[Detection],
-    max_strip_height: int = 64,
+    max_strip_height: int = 130,
     max_x_gap: int = 120,
     min_y_overlap_ratio: float = 0.45,
 ) -> list[Detection]:

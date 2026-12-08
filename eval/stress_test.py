@@ -233,14 +233,16 @@ def case_fn_chrome_horizontal_tabs() -> tuple[str, tuple[int, int]]:
     )
     bmarks = "".join(f"<span style='font-size:11px;color:#b4b4b4'>★ {t}</span>" for t in tabs[:10])
     body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#1e1f22;color:#e5e7eb;display:flex;flex-direction:column">
-      <div data-privacy-class="browser_tabs" style="height:36px;background:#18191c;display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{thtml}</div>
-      <div style="height:36px;background:#2b2d30;border-bottom:1px solid #3c3f44;display:flex;align-items:center;padding:0 14px;gap:12px">
-        <span>← → ↻</span><div style="flex:1;max-width:720px;background:#1e1f22;border-radius:99px;padding:4px 14px;color:#9ca3af">https://docs.example.org/reference/api</div>
+      <div data-privacy-class="browser_tabs">
+        <div style="height:36px;background:#18191c;display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{thtml}</div>
+        <div style="height:36px;background:#2b2d30;border-bottom:1px solid #3c3f44;display:flex;align-items:center;padding:0 14px;gap:12px">
+          <span>← → ↻</span><div style="flex:1;max-width:720px;background:#1e1f22;border-radius:99px;padding:4px 14px;color:#9ca3af">https://docs.example.org/reference/api</div>
+        </div>
+        <div style="height:28px;background:#2b2d30;border-bottom:1px solid #3c3f44;display:flex;align-items:center;gap:16px;padding:0 14px;overflow:hidden">{bmarks}</div>
       </div>
-      <div data-privacy-class="browser_tabs" style="height:28px;background:#2b2d30;border-bottom:1px solid #3c3f44;display:flex;align-items:center;gap:16px;padding:0 14px;overflow:hidden">{bmarks}</div>
       <main style="flex:1;background:#ffffff;color:#111827;padding:40px 80px">
         <h1 style="margin-bottom:16px">API Documentation</h1>
-        <p style="color:#4b5563;line-height:1.7;max-width:760px">This page intentionally has no left sidebar; only the top Chrome tab strip and bookmark bar expose private browsing context.</p>
+        <p style="color:#4b5563;line-height:1.7;max-width:760px">This page intentionally has no left sidebar; only the top Chrome tab strip, URL bar, and bookmark bar expose private browsing context.</p>
       </main>
     </div>"""
     return _doc("", body), (1600, 900)
@@ -610,12 +612,14 @@ def case_fn_browser_topbar_crop() -> tuple[str, tuple[int, int]]:
     )
     bmarks = "".join(f"<span style='font-size:11px;color:#475569'>★ {t}</span>" for t in tabs)
     body = f"""<div data-z="0" style="width:100vw;height:100vh;background:#ffffff;color:#111827;display:flex;flex-direction:column">
-      <div data-privacy-class="browser_tabs" style="height:36px;background:#dfe3e8;display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{thtml}</div>
-      <div style="height:36px;background:#ffffff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;padding:0 14px;gap:12px">
-        <span>← → ↻</span><div style="flex:1;max-width:660px;background:#f1f5f9;border-radius:99px;padding:4px 14px;color:#475569">https://github.com/org/private-repo/pull/88</div>
+      <div data-privacy-class="browser_tabs">
+        <div style="height:36px;background:#dfe3e8;display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{thtml}</div>
+        <div style="height:36px;background:#ffffff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;padding:0 14px;gap:12px">
+          <span>← → ↻</span><div style="flex:1;max-width:660px;background:#f1f5f9;border-radius:99px;padding:4px 14px;color:#475569">https://github.com/org/private-repo/pull/88</div>
+        </div>
+        <div style="height:28px;background:#ffffff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:16px;padding:0 14px;overflow:hidden">{bmarks}</div>
       </div>
-      <div data-privacy-class="browser_tabs" style="height:28px;background:#ffffff;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:16px;padding:0 14px;overflow:hidden">{bmarks}</div>
-      <main style="flex:1;padding:28px 48px"><h2>Pull Request #88 · Release Candidate</h2><p style="color:#4b5563;margin-top:10px">Top-half browser crop testing horizontal tab + bookmark redaction in light mode.</p></main>
+      <main style="flex:1;padding:28px 48px"><h2>Pull Request #88 · Release Candidate</h2><p style="color:#4b5563;margin-top:10px">Top-half browser crop testing unified top browser chrome redaction in light mode.</p></main>
     </div>"""
     return _doc("", body), (1360, 480)
 

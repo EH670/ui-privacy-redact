@@ -11,9 +11,12 @@ import concurrent.futures
 import json
 import random
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image
-from playwright.sync_api import Browser, Playwright, sync_playwright
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, Playwright
 
 from .taxonomy import CLASSES, NAME_TO_ID
 from .templates import render_scene
@@ -209,6 +212,8 @@ def _worker_generate_chunk(
         "class_instances": {c.name: 0 for c in CLASSES},
         "modes": {},
     }
+
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
         browser = launch_browser(p)

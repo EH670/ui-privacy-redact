@@ -10,14 +10,16 @@ Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window
 
 ![Synthetic Multi-Window Preview](assets/synth_v3_contact_sheet.png)
 
-## Model Lineup (`v0.5+`, 960px ONNX)
+## Model Lineup (`v6`, 960px ONNX)
 
 Download weights from [GitHub Releases](https://github.com/EH670/ui-privacy-redact/releases):
 
-| Model | Backbone | ONNX Size | CPU Latency | Val `mAP50` | 22-Case Red-Team (`conf=0.50`) | 5 Real Unseen Screenshots | Recommended For |
+| Model | Backbone | ONNX Size | CPU / WebGPU Latency | Val `mAP50` (`50–95`) | 25-Case Red-Team (`conf=0.50`) | 12 FP Traps (`@0.25`) | Recommended For |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`ui_privacy_v5_n.onnx`** | `YOLO11n` | `10.37 MB` | `~52 ms` | `0.996` | `20 / 22` (`11/11` zero FP) | `5 / 5` clean (`0.95–0.98`) | Browser WASM, lightweight desktop tools, fast CPU |
-| **`ui_privacy_v5_s.onnx`** | `YOLO11s` | `36.38 MB` | `~92 ms` | `0.995` | **`21 / 22`** (`11/11` zero FP) | `5 / 5` clean (`0.95–0.98`) | High-accuracy desktop / server / agent middleware |
+| **`ui_privacy_v6_n.onnx`** | `YOLO11n` | `10.37 MB` | `~55 ms` / `~30–55 ms` | `0.986` (`0.977`) | **`23 / 25`** (`12/12` zero FP) | **`0 FP`** | Browser WebGPU/WASM demo, fast CPU |
+| **`ui_privacy_v6_s.onnx`** | `YOLO11s` | `36.38 MB` | `~90 ms` | `0.984` (`0.979`) | **`23 / 25`** (`12/12` zero FP, `3/3` new v6 traps) | **`0 FP`** | Desktop clipboard watcher, ultrawide split-screen, agent middleware |
+
+> Previous `v5` weights (`ui_privacy_v5_n.onnx`, `ui_privacy_v5_s.onnx`) remain available under `v0.5.0-beta` / `v0.6.0-beta` releases (`v5_s` scores `21/25` on the expanded 25-case benchmark).
 
 ## Label Taxonomy
 
@@ -85,7 +87,7 @@ redacted.save("redacted.png")
 
 Try it immediately in your browser — **zero image uploads**, runs 100% locally via WebGPU (`~30–55 ms`) with automatic WASM fallback:
 
-- **Live Demo (auto-loads `ui_privacy_v5_n.onnx`)**: https://eh670.github.io/ui-privacy-redact/
+- **Live Demo (auto-loads `ui_privacy_v6_n.onnx`)**: https://eh670.github.io/ui-privacy-redact/
 - Or run locally from source:
 
 ```bash
@@ -123,7 +125,8 @@ python -m eval.verify_web_demo --model models/ui_privacy_v5_n.onnx --image outpu
 | **`v0.3`** | 3,000 multi-window · `YOLO11n @ 960px` | `0.966` | `11 / 14` (`18 / 22`) | Added Slack/Discord `# channels`, flipped IDE, embedded chat mini-images, media & design negatives |
 | **`v0.4`** | 3,600 multi-window · `YOLO11n @ 960px` | `0.949` | `20 / 22` (`11/11` FP clean) | Added spreadsheet, file explorer, Steam launcher hard negatives, email inbox, JPEG aug, strip merger |
 | **`v0.5`** | 4,200 multi-window · `YOLO11n` + `YOLO11s @ 960px` | **`0.996`** | **`21 / 22`** (`11/11` FP clean) | Unified browser top chrome (tabs + URL + bookmarks -> `browser_tabs` AP50 `0.989`), macOS chrome, dual-tier ONNX |
-| **`v0.6`** | Packaging & Tooling Release | — | — | Pure-frontend offline Web WASM demo (`web/`), `ui-privacy-redact` batch CLI, GitHub Actions CI |
+| **`v0.6`** | Packaging & Tooling Release | — | — | Pure-frontend offline WebGPU/WASM demo (`web/` + GitHub Pages), `ui-privacy-redact` batch CLI, GitHub Actions CI |
+| **`v0.7`** | 4,800 v6 multi-window · `YOLO11n` + `YOLO11s @ 960px` | **`0.986`** | **`23 / 25`** (`12/12` FP clean) | Ultrawide 2K split-views, embedded compact dark browser topbars, borderless low-contrast sidebars, code-tab hard negatives, offline clipboard auto-redaction (`watch` + Win32 hotkeys) |
 
 ## License
 

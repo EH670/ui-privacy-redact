@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from sdk.clipboard import encode_dib_bytes, encode_png_bytes
-from sdk.detector import Detection
+from sdk.detector import Detection, redact_image
 from sdk.watch import ClipboardWatcher, WatchConfig, image_fingerprint
 
 
@@ -75,6 +75,14 @@ class TestClipboardEncoding(unittest.TestCase):
         png = encode_png_bytes(img)
         decoded_png = Image.open(io.BytesIO(png)).convert("RGB")
         self.assertEqual(image_fingerprint(decoded_png), image_fingerprint(img))
+
+    def test_redact_image_padding_expands_box_safely(self) -> None:
+        img = Image.new("RGB", (100, 100), (255, 255, 255))
+        det = [Detection(0, "chat_sidebar", 0.95, (20, 20, 40, 40))]
+        out = redact_image(img, det, mode="solid", pad=5)
+        self.assertEqual(out.getpixel((15, 15)), (32, 34, 38))
+        self.assertEqual(out.getpixel((44, 44)), (32, 34, 38))
+        self.assertEqual(out.getpixel((14, 14)), (255, 255, 255))
 
 
 class TestClipboardWatcher(unittest.TestCase):

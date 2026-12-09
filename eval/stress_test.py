@@ -624,6 +624,102 @@ def case_fn_browser_topbar_crop() -> tuple[str, tuple[int, int]]:
     return _doc("", body), (1360, 480)
 
 
+def case_fp_code_editor_tabs_only() -> tuple[str, tuple[int, int]]:
+    """Sidebar-free code editor with top file tabs & NO URL bar (HARD NEGATIVE against browser_tabs FP)."""
+    tabs = "".join(
+        f"<div style='padding:7px 14px;background:{'#1e1e1e' if i==0 else '#252526'};color:{'#fff' if i==0 else '#9ca3af'};border-right:1px solid #333;border-top:{'2px solid #007acc' if i==0 else '2px solid transparent'}'>{f} ×</div>"
+        for i, f in enumerate(["detector.py", "watch.py", "clipboard.py", "app.js", "test_watch.py", "README.md"])
+    )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;display:flex;flex-direction:column;background:#1e1e1e;color:#d4d4d4;font-family:Consolas,monospace">
+      <div style="height:34px;background:#252526;border-bottom:1px solid #333;display:flex;font-size:12px">{tabs}</div>
+      <main style="flex:1;padding:18px 26px;line-height:1.7">
+        <div>1  from pathlib import Path</div>
+        <div>2  def redact_image(img, detections, mode="blur"):</div>
+        <div>3      return img</div>
+      </main>
+      <div style="height:170px;background:#181818;border-top:1px solid #333;padding:12px 18px;color:#9ca3af;font-size:12px">
+        <div>TERMINAL</div>
+        <div style="color:#4ade80;margin-top:8px">Ran 14 tests in 0.02s — OK</div>
+      </div>
+    </div>"""
+    return _doc("", body), (1440, 860)
+
+
+def case_fn_agent_embedded_browser_split() -> tuple[str, tuple[int, int]]:
+    """Ultrawide 2240x1200 AI agent split-view: narrow mixed Projects+Chats sidebar + right embedded 2-tab dark browser."""
+    groups = [
+        ("ui-privacy-redact", [("接手项目", "now"), ("WebGPU 提速排查", "3h")]),
+        ("magazine", [("新闻排版自动化探索", "18h"), ("Dual Msg Reference Pack", "2d")]),
+        ("AI", [("Local Model CTF Challenge", "2d"), ("多模态评测集构建", "3d")]),
+        ("NAS", [("VPS 线路排查", "6d"), ("科学部署 Docker 服务", "14d"), ("NAS Small Services", "22d")]),
+        ("Graduation Project", []),
+        ("Cyberpunk 2077", []),
+        ("Download", []),
+    ]
+    rows = []
+    for proj, chats in groups:
+        rows.append(f"<div style='padding:4px 8px;color:#9aa3ae;font-size:12px'>📁 {proj}</div>")
+        for title, ts in chats:
+            rows.append(
+                f"<div style='display:flex;justify-content:space-between;padding:4px 8px 4px 20px;color:#cfd6de;font-size:12px'>"
+                f"<span class='tr'>{title}</span><span style='color:#737c87;font-size:11px;margin-left:8px'>{ts}</span></div>"
+            )
+    body = f"""<div data-z="0" style="width:100vw;height:100vh;display:flex;background:#1f2328;color:#e6edf3">
+      <aside style="width:240px;min-width:240px;background:#191d22;border-right:1px solid #2d333b;padding:10px 8px;display:flex;flex-direction:column;gap:6px">
+        <div style="padding:5px 8px;color:#cfd6de;font-size:12px">+ New Conversation</div>
+        <div style="padding:4px 8px;color:#8b949e;font-size:12px">Automations</div>
+        <div style="padding:4px 8px;color:#8b949e;font-size:12px">Plugins</div>
+        <div data-privacy-class="chat_sidebar" style="flex:1;overflow:hidden">
+          <div style="padding:6px 8px 4px;color:#737c87;font-size:11px">Projects</div>
+          {"".join(rows)}
+        </div>
+        <div style="padding:6px 8px;border-top:1px solid #2d333b;color:#8b949e;font-size:12px">Settings</div>
+      </aside>
+      <main style="flex:1;padding:24px 36px;border-right:1px solid #2d333b">
+        <h3 style="margin-bottom:14px">ui-privacy-redact · 接手项目</h3>
+        <p style="color:#9aa3ae;line-height:1.8">Ultrawide desktop agent layout with narrow project/conversation sidebar and embedded side-by-side browser preview.</p>
+      </main>
+      <section style="width:44%;min-width:720px;display:flex;flex-direction:column;background:#0f131a">
+        <div data-privacy-class="browser_tabs">
+          <div style="height:32px;background:#161b22;display:flex;align-items:flex-end;padding:0 8px;gap:4px;font-size:12px">
+            <div style="padding:5px 12px;color:#8b949e">● Sign in to GitHub · GitHub</div>
+            <div style="padding:5px 12px;background:#21262d;color:#e6edf3;border-radius:6px 6px 0 0">● ui-privacy-redact · Offline Browser Demo ×</div>
+            <div style="padding:5px 8px;color:#8b949e">+</div>
+          </div>
+          <div style="height:32px;background:#21262d;border-bottom:1px solid #30363d;display:flex;align-items:center;padding:0 12px;gap:10px;font-size:12px">
+            <span style="color:#8b949e">← → ↻</span>
+            <div style="flex:1;background:#161b22;border:1px solid #30363d;border-radius:99px;padding:3px 12px;color:#c9d1d9">eh670.github.io/ui-privacy-redact/</div>
+          </div>
+        </div>
+        <div style="flex:1;padding:28px;color:#8b949e">
+          <h3 style="color:#e6edf7;margin-bottom:10px">ui-privacy-redact · Offline Browser Demo</h3>
+          <p>Drop a screenshot here or press Ctrl+V to redact locally in WebGPU.</p>
+        </div>
+      </section>
+    </div>"""
+    return _doc("", body), (2240, 1200)
+
+
+def case_fn_compact_3tab_dark_browser() -> tuple[str, tuple[int, int]]:
+    """Half-width dark browser with only 3 tabs and NO bookmark bar (compact top chrome)."""
+    body = """<div data-z="0" style="width:100vw;height:100vh;display:flex;flex-direction:column;background:#111827;color:#e5e7eb">
+      <div data-privacy-class="browser_tabs">
+        <div style="height:32px;background:#0b1120;display:flex;align-items:flex-end;padding:0 8px;gap:3px;font-size:12px">
+          <div style="padding:5px 12px;background:#1f2937;border-radius:7px 7px 0 0;color:#fff">● Internal Admin Portal ×</div>
+          <div style="padding:5px 12px;color:#9ca3af">● AWS Billing Dashboard ×</div>
+          <div style="padding:5px 12px;color:#9ca3af">● Gmail — Inbox (4) ×</div>
+          <div style="padding:5px 8px;color:#6b7280">+</div>
+        </div>
+        <div style="height:32px;background:#1f2937;border-bottom:1px solid #374151;display:flex;align-items:center;padding:0 12px;gap:10px;font-size:12px">
+          <span style="color:#9ca3af">← → ↻</span>
+          <div style="flex:1;background:#111827;border-radius:99px;padding:3px 14px;color:#cbd5e1">https://admin.internal.company.io/users/audit</div>
+        </div>
+      </div>
+      <main style="flex:1;padding:32px"><h2>System Overview</h2><p style="color:#9ca3af;margin-top:10px">Compact 3-tab dark browser without bookmarks bar.</p></main>
+    </div>"""
+    return _doc("", body), (960, 760)
+
+
 ALL_CASES = [
     ("fp_01_chat_embedded_card", "FP_TRAP", case_fp_chat_embedded_card),
     ("fp_02_spreadsheet_table", "FP_TRAP", case_fp_spreadsheet_table),
@@ -636,6 +732,7 @@ ALL_CASES = [
     ("fp_09_video_editor", "FP_TRAP", case_fp_video_editor),
     ("fp_10_kanban_board", "FP_TRAP", case_fp_kanban_board),
     ("fp_11_notion_wiki_toc", "FP_TRAP", case_fp_notion_wiki_outline),
+    ("fp_12_code_editor_tabs", "FP_TRAP", case_fp_code_editor_tabs_only),
     ("fn_01_chrome_horiz_tabs", "FN_TEST", case_fn_chrome_horizontal_tabs),
     ("fn_02_slack_purple", "FN_TEST", case_fn_slack_purple_sidebar),
     ("fn_03_borderless_dark", "FN_TEST", case_fn_borderless_low_contrast),
@@ -647,7 +744,11 @@ ALL_CASES = [
     ("fn_09_feishu_light_3col", "FN_TEST", case_fn_feishu_light_3col),
     ("fn_10_jpeg_degraded_ai", "FN_TEST", case_fn_jpeg_degraded_ai),
     ("fn_11_browser_topbar_crop", "FN_TEST", case_fn_browser_topbar_crop),
+    ("fn_12_agent_browser_split", "FN_TEST", case_fn_agent_embedded_browser_split),
+    ("fn_13_compact_3tab_dark", "FN_TEST", case_fn_compact_3tab_dark_browser),
 ]
+
+V6_NEW_CASES = {"fp_12_code_editor_tabs", "fn_12_agent_browser_split", "fn_13_compact_3tab_dark"}
 
 
 def _iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
@@ -764,11 +865,14 @@ def main() -> None:
         browser.close()
 
     make_contact_sheet(vis_images, args.out / "stress_grid.png", cols=4, cell_w=460, cell_h=275)
+    classic = [r for r in results if r["case"] not in V6_NEW_CASES]
     summary = {
         "model": str(args.model),
         "conf": args.conf,
         "passed": sum(1 for r in results if r["status"] == "PASS"),
         "total": len(results),
+        "classic_22_passed": sum(1 for r in classic if r["status"] == "PASS"),
+        "classic_22_total": len(classic),
         "results": results,
     }
     (args.out / "report.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")

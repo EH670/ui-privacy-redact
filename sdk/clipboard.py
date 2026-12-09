@@ -83,6 +83,10 @@ class WindowsClipboard:
         self._user32.EmptyClipboard.restype = wintypes.BOOL
         self._user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
         self._user32.SetClipboardData.restype = wintypes.HANDLE
+        self._user32.GetClipboardData.argtypes = [wintypes.UINT]
+        self._user32.GetClipboardData.restype = wintypes.HANDLE
+        self._user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+        self._user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
         self._user32.GetClipboardSequenceNumber.argtypes = []
         self._user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
         self._user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
@@ -90,6 +94,8 @@ class WindowsClipboard:
 
         self._kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
         self._kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        self._kernel32.GlobalSize.argtypes = [wintypes.HGLOBAL]
+        self._kernel32.GlobalSize.restype = ctypes.c_size_t
         self._kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
         self._kernel32.GlobalLock.restype = wintypes.LPVOID
         self._kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
@@ -102,8 +108,57 @@ class WindowsClipboard:
     def get_sequence(self) -> int:
         return int(self._user32.GetClipboardSequenceNumber())
 
+    def _read_native_bitmap(self) -> Image.Image | None:
+        """Read PNG or CF_DIB directly via Win32 API so CF_HDROP (file path) cannot shadow screenshot bitmaps."""
+        candidates: list[tuple[int, str]] = []
+        if self._cf_png:
+            candidates.append((self._cf_png, "PNG"))
+        candidates.append((CF_DIB, "DIB"))
+
+        # Quick check without holding clipboard open if neither format exists
+        if not any(bool(self._user32.IsClipboardFormatAvailable(fmt)) for fmt, _ in candidates):
+            return None
+
+        payload: tuple[str, bytes] | None = None
+        self._open_with_retry()
+        try:
+            for fmt, fmt_name in candidates:
+                if not self._user32.IsClipboardFormatAvailable(fmt):
+                    continue
+                hmem = self._user32.GetClipboardData(fmt)
+                if not hmem:
+                    continue
+                size = int(self._kernel32.GlobalSize(hmem))
+                if size <= 0:
+                    continue
+                ptr = self._kernel32.GlobalLock(hmem)
+                if not ptr:
+                    continue
+                try:
+                    raw = ctypes.string_at(ptr, size)
+                finally:
+                    self._kernel32.GlobalUnlock(hmem)
+                payload = (fmt_name, raw)
+                break
+        finally:
+            self._user32.CloseClipboard()
+
+        if payload is None:
+            return None
+        fmt_name, raw = payload
+        img = Image.open(io.BytesIO(raw), formats=[fmt_name])
+        img.load()
+        return img.convert("RGB")
+
     def read_image(self) -> Image.Image | None:
         from PIL import ImageGrab
+
+        try:
+            native = self._read_native_bitmap()
+            if native is not None:
+                return native
+        except Exception:
+            pass
 
         last_err: Exception | None = None
         for attempt in range(self._retries):

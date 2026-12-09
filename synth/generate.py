@@ -23,6 +23,8 @@ from .templates import render_scene
 from .visualize import draw_yolo_boxes, make_contact_sheet
 
 VIEWPORTS = [
+    (2560, 1440),
+    (2240, 1260),
     (1920, 1080),
     (1600, 960),
     (1440, 900),

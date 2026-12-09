@@ -27,7 +27,12 @@ from .clipboard import (
 )
 from .detector import Detection, UIPrivacyDetector, redact_image
 
-DEFAULT_MODEL_NAMES = ("ui_privacy_v5_n.onnx", "ui_privacy_v5_s.onnx")
+DEFAULT_MODEL_NAMES = (
+    "ui_privacy_v6_s.onnx",
+    "ui_privacy_v6_n.onnx",
+    "ui_privacy_v5_s.onnx",
+    "ui_privacy_v5_n.onnx",
+)
 
 
 class DetectorLike(Protocol):
@@ -46,6 +51,7 @@ class DetectorLike(Protocol):
 class WatchConfig:
     mode: str = "blur"
     strength: int = 16
+    pad: int = 4
     conf_thresh: float = 0.50
     categories: set[str] | None = None
     merge_strips: bool = True
@@ -240,6 +246,7 @@ class ClipboardWatcher:
             mode=self.config.mode,
             strength=self.config.strength,
             draw_boxes=self.config.draw_boxes,
+            pad=self.config.pad,
         )
         redacted_fp = image_fingerprint(redacted)
         self._remember_hash(redacted_fp)
@@ -349,6 +356,7 @@ def build_watch_parser(prog: str = "ui-privacy-redact watch") -> argparse.Argume
     )
     parser.add_argument("--mode", choices=["blur", "mosaic", "solid"], default="blur", help="Redaction style.")
     parser.add_argument("--strength", type=int, default=16, help="Blur radius or mosaic block size.")
+    parser.add_argument("--pad", type=int, default=4, help="Expand each redacted box outward by N pixels (default: 4).")
     parser.add_argument("--conf", type=float, default=0.50, help="Confidence threshold.")
     parser.add_argument(
         "--categories",
@@ -389,6 +397,7 @@ def run_watch_cli(argv: list[str] | None = None, prog: str = "ui-privacy-redact 
     cfg = WatchConfig(
         mode=args.mode,
         strength=args.strength,
+        pad=max(0, args.pad),
         conf_thresh=args.conf,
         categories=cats,
         merge_strips=not args.no_merge_strips,

@@ -233,11 +233,78 @@ pre {
 
 def build_ai_workspace(rng: random.Random) -> tuple[str, Theme, str]:
     t = rng.choice(THEMES[:10])
-    sw = rng.randint(230, 330)
+    sw = rng.randint(215, 325)
     lang = rng.choice(["mixed", "en", "zh"])
-    show_proj = rng.random() < 0.60
-    borderless = rng.random() < 0.25
+    borderless = rng.random() < 0.35
+    ultra_low_contrast = borderless and (rng.random() < 0.70)
+    unified_mixed = (not ultra_low_contrast) and (rng.random() < 0.35)
+    show_proj = (not ultra_low_contrast) and (not unified_mixed) and (rng.random() < 0.58)
     rtl = " rtl" if rng.random() < 0.16 else ""
+
+    # Ultra-low-contrast borderless variant (2-4 RGB step diff, no divider/search/footer)
+    if ultra_low_contrast:
+        if rng.random() < 0.80:
+            bg_main, bg_side = rng.choice([("#1f2022", "#1d1e20"), ("#27282b", "#242528"), ("#181a1d", "#161719")])
+            tx1, tx2, tm = "#e8eaed", "#9aa0a6", "#6b7280"
+        else:
+            bg_main, bg_side = ("#ffffff", "#f9fafb")
+            tx1, tx2, tm = "#111827", "#4b5563", "#9ca3af"
+        chats = sample_conversation_titles(rng, rng.randint(15, 22), lang)
+        ac = rng.randint(0, 4)
+        crows = "".join(
+            f'<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;'
+            f'border-radius:6px;color:{tx1 if i==ac else tx2}">'
+            f'<span class="tr" style="flex:1">{html.escape(c)}</span>'
+            f'<span style="color:{tm};font-size:.82em;flex-shrink:0;margin-left:8px">{rng.choice(REL_TIMESTAMPS)}</span></div>'
+            for i, c in enumerate(chats)
+        )
+        body = f'''<div class="win-body{rtl}" style="background:{bg_main};color:{tx1}">
+          <aside style="width:{sw}px;min-width:{sw}px;background:{bg_side};padding:14px 10px;display:flex;flex-direction:column;gap:8px;overflow:hidden">
+            <div style="color:{tm};font-size:.8em;padding:0 10px;letter-spacing:.4px">{rng.choice(["RECENT SESSIONS","CONVERSATIONS","历史对话"])}</div>
+            <div style="flex:1;overflow:hidden" data-privacy-class="chat_sidebar">{crows}</div>
+          </aside>
+          <main style="flex:1;background:{bg_main};padding:32px 48px;display:flex;flex-direction:column;gap:16px;overflow:hidden">
+            <h2 style="font-size:1.25em">{html.escape(chats[ac])}</h2>
+            <p style="color:{tx2};line-height:1.7;max-width:680px">Minimal borderless conversation workspace with subtle luminance separation between navigation and content.</p>
+            <pre>{html.escape(rng.choice(CODE_SNIPPETS))}</pre>
+          </main>
+        </div>'''
+        return body, t, "AI Workspace"
+
+    # Unified mixed project-group + timestamped conversation sidebar (Antigravity / Cursor desktop style)
+    if unified_mixed:
+        projs = rng.sample(PROJECT_NAMES, k=rng.randint(8, 12))
+        mixed_rows: list[str] = []
+        for idx, pname in enumerate(projs):
+            mixed_rows.append(
+                f'<div class="row" style="padding:4px 8px;font-size:.9em">{ICO_FOLDER}'
+                f'<span class="tr" style="flex:1;font-weight:500">{html.escape(pname)}</span></div>'
+            )
+            if idx < rng.randint(3, 5):
+                for j, title in enumerate(sample_conversation_titles(rng, rng.randint(1, 3), lang)):
+                    act = " act" if (idx == 0 and j == 0) else ""
+                    mixed_rows.append(
+                        f'<div class="row sub{act}" style="padding:4px 8px 4px 20px;font-size:.86em">'
+                        f'<span class="tr" style="flex:1">{html.escape(title)}</span>'
+                        f'<span class="ts">{rng.choice(REL_TIMESTAMPS)}</span></div>'
+                    )
+        body = f'''<div class="win-body{rtl}">
+          <aside class="side" style="width:{sw}px;min-width:{sw}px;padding:8px 7px;gap:6px;{"border:none;" if borderless else ""}">
+            <div class="row" style="padding:5px 8px;font-size:.9em">{ICO_PLUS}<span>New Conversation</span></div>
+            <div class="row" style="padding:4px 8px;font-size:.86em">{ICO_LIST}<span>Automations</span></div>
+            <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px" data-privacy-class="chat_sidebar">
+              <div class="sh"><span>Projects</span></div>
+              {"".join(mixed_rows)}
+            </div>
+            <div class="row" style="border-top:1px solid var(--bd);border-radius:0;padding-top:6px">{ICO_GEAR}<span>Settings</span></div>
+          </aside>
+          <main class="main" style="padding:18px 28px;gap:14px">
+            <div class="hdr" style="padding:0 0 10px;height:auto"><span>{html.escape(projs[0])}</span><span style="color:var(--tm)">Agent</span></div>
+            <pre>{html.escape(rng.choice(CODE_SNIPPETS))}</pre>
+            <div class="box" style="margin-top:auto;justify-content:space-between"><span>Ask anything...</span><span>↵</span></div>
+          </main>
+        </div>'''
+        return body, t, "AI Workspace"
 
     proj_html = ""
     if show_proj:
@@ -449,21 +516,37 @@ def build_channel_workspace(rng: random.Random) -> tuple[str, Theme, str]:
 
 
 def build_ide_workspace(rng: random.Random) -> tuple[str, Theme, str]:
-    """IDE workspace with Explorer randomly on LEFT (65%) or RIGHT (35%) across dark & light themes."""
-    t = rng.choice([THEMES[5], THEMES[0], THEMES[7], THEMES[8], THEMES[9]])
+    """IDE workspace with Explorer on LEFT or RIGHT, optional icon rail, and SVG/emoji/minimal tree icons."""
+    t = rng.choice([THEMES[5], THEMES[0], THEMES[7], THEMES[8], THEMES[9], THEMES[11]])
     tw = rng.randint(210, 280)
-    flip_right = rng.random() < 0.35
-    has_other_chat = rng.random() < 0.35
+    flip_right = rng.random() < 0.45
+    show_rail = rng.random() < 0.60
+    icon_style = rng.choices(["svg", "emoji", "minimal"], weights=[0.42, 0.38, 0.20], k=1)[0]
+    has_other_chat = (not flip_right or rng.random() < 0.25) and (rng.random() < 0.30)
+    simple_header = rng.random() < 0.35
 
     rows = []
     for name, is_dir, ch in IDE_FILES:
         if is_dir:
-            rows.append(f'<div class="row" style="padding:4px 10px">▾ {ICO_FOLDER}<span class="tr">{name}</span></div>')
+            if icon_style == "emoji":
+                rows.append(f'<div class="row" style="padding:4px 10px">▾ 📁 <span class="tr">{name}</span></div>')
+            elif icon_style == "minimal":
+                rows.append(f'<div class="row" style="padding:4px 10px">▾ <span class="tr" style="font-weight:600">{name}</span></div>')
+            else:
+                rows.append(f'<div class="row" style="padding:4px 10px">▾ {ICO_FOLDER}<span class="tr">{name}</span></div>')
             for fn, ext, gf in ch:
                 act = " act" if fn == "detector.py" else ""
-                rows.append(f'<div class="row{act}" style="padding:4px 10px 4px 24px"><span style="color:var(--ac);font-size:.74em;font-weight:700;width:24px">{ext}</span><span class="tr" style="flex:1">{fn}</span><span style="color:#e2c08d;font-size:.82em">{gf}</span></div>')
+                if icon_style == "emoji":
+                    rows.append(f'<div class="row{act}" style="padding:4px 10px 4px 24px"><span style="color:var(--t2);font-size:.82em;font-weight:600;width:28px">{ext}</span><span class="tr" style="flex:1">{fn}</span></div>')
+                else:
+                    rows.append(f'<div class="row{act}" style="padding:4px 10px 4px 24px"><span style="color:var(--ac);font-size:.74em;font-weight:700;width:24px">{ext}</span><span class="tr" style="flex:1">{fn}</span><span style="color:#e2c08d;font-size:.82em">{gf}</span></div>')
         else:
-            rows.append(f'<div class="row" style="padding:4px 10px 4px 14px">{ICO_FILE}<span class="tr">{name}</span></div>')
+            if icon_style == "emoji":
+                rows.append(f'<div class="row" style="padding:4px 10px 4px 12px">📄 <span class="tr">{name}</span></div>')
+            elif icon_style == "minimal":
+                rows.append(f'<div class="row" style="padding:4px 10px 4px 16px"><span class="tr">{name}</span></div>')
+            else:
+                rows.append(f'<div class="row" style="padding:4px 10px 4px 14px">{ICO_FILE}<span class="tr">{name}</span></div>')
 
     chat_panel = ""
     if has_other_chat:
@@ -471,18 +554,24 @@ def build_ide_workspace(rng: random.Random) -> tuple[str, Theme, str]:
         chat_panel = f'<aside class="side" style="width:245px;min-width:245px;padding:6px" data-privacy-class="chat_sidebar"><div class="sh"><span>AGENT HISTORY</span></div>{rc}</aside>'
 
     code = "".join(f'<div style="display:flex;padding:0 14px;line-height:1.6"><span style="width:32px;color:var(--tm);text-align:right;margin-right:14px">{i+1}</span><span class="tr">{html.escape(ln)}</span></div>' for i, ln in enumerate(rng.choice(CODE_SNIPPETS).strip().splitlines()))
+    rail_html = f'<div class="rail" style="width:42px;min-width:42px">{ICO_FILE}{ICO_SEARCH}{ICO_CHAT}{ICO_GEAR}</div>' if show_rail else ""
+    if simple_header:
+        editor_hdr = '<div style="padding:10px 18px;border-bottom:1px solid var(--bd);color:var(--t2);font-size:.92em">detector.py — ui-privacy-redact</div>'
+    else:
+        editor_hdr = (
+            '<div style="height:32px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex">'
+            '<div style="padding:6px 14px;background:var(--bm);border-top:2px solid var(--ac)">detector.py</div>'
+            '<div style="padding:6px 14px;color:var(--t2)">README.md</div></div>'
+        )
     rtl_cls = " rtl" if flip_right else ""
     body = f'''<div class="win-body{rtl_cls}">
-      <div class="rail" style="width:42px;min-width:42px">{ICO_FILE}{ICO_SEARCH}{ICO_CHAT}{ICO_GEAR}</div>
+      {rail_html}
       <aside class="side" style="width:{tw}px;min-width:{tw}px" data-privacy-class="project_tree">
-        <div class="sh" style="padding:8px 10px;border-bottom:1px solid var(--bd)"><span>{rng.choice(["EXPLORER","PROJECT FILES"])}</span></div>
+        <div class="sh" style="padding:8px 10px;border-bottom:1px solid var(--bd)"><span>{rng.choice(["EXPLORER","PROJECT FILES","WORKSPACE"])}</span></div>
         {"".join(rows)}
       </aside>
       <main class="main">
-        <div style="height:32px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex">
-          <div style="padding:6px 14px;background:var(--bm);border-top:2px solid var(--ac)">detector.py</div>
-          <div style="padding:6px 14px;color:var(--t2)">README.md</div>
-        </div>
+        {editor_hdr}
         <div style="flex:1;padding:12px 0;font-family:Consolas,monospace;overflow:hidden">{code}</div>
       </main>
       {chat_panel}
@@ -538,19 +627,26 @@ def build_browser_vertical_tabs(rng: random.Random) -> tuple[str, Theme, str]:
 
 
 def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
-    """Classic Chrome / Edge / Firefox unified top browser chrome (tabs + URL + bookmarks -> `browser_tabs`)."""
-    t = rng.choice([THEMES[2], THEMES[4], THEMES[5], THEMES[7], THEMES[8], THEMES[9]])
-    n_tabs = rng.randint(8, 15)
+    """Chrome / Edge / Firefox / embedded browser unified top chrome (2-15 tabs + URL + optional bookmarks)."""
+    t = rng.choice([THEMES[0], THEMES[2], THEMES[4], THEMES[5], THEMES[7], THEMES[8], THEMES[9]])
+    compact = rng.random() < 0.45
+    n_tabs = rng.randint(2, 5) if compact else rng.randint(8, 15)
     tabs = rng.sample(BROWSER_TAB_TITLES, k=min(n_tabs, len(BROWSER_TAB_TITLES)))
     act = rng.randint(0, len(tabs) - 1)
+    tab_h = rng.choice([30, 34]) if compact else 36
+    url_h = rng.choice([28, 32]) if compact else 36
+    tab_min_w = 110 if compact else 95
+    tab_max_w = 210 if compact else 145
+
     tab_html = "".join(
-        f'<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px 8px 0 0;'
+        f'<div style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:7px 7px 0 0;'
         f'background:{"var(--bs)" if i==act else "transparent"};color:{"var(--t1)" if i==act else "var(--t2)"};'
-        f'min-width:95px;max-width:145px;font-size:.84em;border-right:1px solid var(--bd)">'
-        f'{_favicon_dot(i)}<span class="tr">{html.escape(title)}</span></div>'
+        f'min-width:{tab_min_w}px;max-width:{tab_max_w}px;font-size:.83em;border-right:1px solid var(--bd)">'
+        f'{_favicon_dot(i)}<span class="tr" style="flex:1">{html.escape(title)}</span>'
+        f'{"<span style=opacity:.55>×</span>" if compact else ""}</div>'
         for i, title in enumerate(tabs)
     )
-    show_bm = rng.random() < 0.85
+    show_bm = rng.random() < (0.35 if compact else 0.85)
     use_star_bm = rng.random() < 0.45
     bm_list = rng.sample(BOOKMARK_ITEMS, k=min(11, len(BOOKMARK_ITEMS)))
     if use_star_bm:
@@ -558,20 +654,102 @@ def build_browser_horizontal_tabs(rng: random.Random) -> tuple[str, Theme, str]:
     else:
         bmarks = "".join(f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:.82em;color:var(--t2);flex-shrink:0">{_favicon_dot(i+3)}{b}</span>' for i, b in enumerate(bm_list))
     bm_bar = f'<div style="height:28px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:14px;padding:0 12px;overflow:hidden">{bmarks}</div>' if show_bm else ""
+    sample_url = rng.choice([
+        "https://docs.example.org/guides/quickstart",
+        "https://github.com/org/private-repo/pulls",
+        "eh670.github.io/ui-privacy-redact/",
+        "https://console.internal.cloud/deployments",
+        "localhost:8080/dashboard",
+    ])
 
     inner = _inner_web_search_card(rng, dark_bg=(t in DARK_THEMES)) if rng.random() < 0.45 else _inner_docs_content(rng)
     body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
       <div data-privacy-class="browser_tabs">
-        <div style="height:36px;background:var(--br);display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{tab_html}</div>
-        <div style="height:36px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
-          <span style="color:var(--tm)">← → ↻</span>
-          <div class="box" style="flex:1;max-width:720px;padding:3px 12px;border-radius:99px;font-size:.86em">https://docs.example.org/guides/quickstart</div>
+        <div style="height:{tab_h}px;background:var(--br);display:flex;align-items:flex-end;padding:0 8px;gap:2px;overflow:hidden">{tab_html}<span style="padding:5px 8px;color:var(--tm)">+</span></div>
+        <div style="height:{url_h}px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 12px;gap:10px">
+          <span style="color:var(--tm);font-size:.88em">← → ↻</span>
+          <div class="box" style="flex:1;max-width:720px;padding:2px 12px;border-radius:99px;font-size:.84em">{sample_url}</div>
         </div>
         {bm_bar}
       </div>
       <div class="main">{inner}</div>
     </div>'''
     return body, t, "Chrome Browser"
+
+
+def build_ai_browser_split(rng: random.Random) -> tuple[str, Theme, str]:
+    """Modern AI agent desktop split-view: narrow mixed project/chat sidebar + center chat + right embedded browser pane."""
+    t = rng.choice([THEMES[0], THEMES[1], THEMES[2], THEMES[5], THEMES[7], THEMES[8]])
+    sw = rng.randint(205, 255)
+    browser_pct = rng.randint(36, 48)
+    lang = rng.choice(["mixed", "en", "zh"])
+    projs = rng.sample(PROJECT_NAMES, k=rng.randint(8, 12))
+    side_rows: list[str] = []
+    for idx, pname in enumerate(projs):
+        folder_ico = "📁 " if (idx == 0 and rng.random() < 0.0) else (f"{ICO_FOLDER}" if rng.random() < 0.60 else "📁 ")
+        side_rows.append(
+            f'<div class="row" style="padding:3px 7px;font-size:.86em">{folder_ico}'
+            f'<span class="tr" style="flex:1">{html.escape(pname)}</span></div>'
+        )
+        if idx < rng.randint(3, 5):
+            for j, ctitle in enumerate(sample_conversation_titles(rng, rng.randint(1, 3), lang)):
+                act = " act" if (idx == 0 and j == 0) else ""
+                side_rows.append(
+                    f'<div class="row sub{act}" style="padding:3px 7px 3px 18px;font-size:.82em">'
+                    f'<span class="tr" style="flex:1">{html.escape(ctitle)}</span>'
+                    f'<span class="ts">{rng.choice(REL_TIMESTAMPS)}</span></div>'
+                )
+
+    tabs = rng.sample(BROWSER_TAB_TITLES, k=rng.randint(2, 4))
+    act_tab = rng.randint(0, len(tabs) - 1)
+    flat_slim = rng.random() < 0.45
+    tab_bar_h = 26 if flat_slim else 30
+    url_bar_h = 26 if flat_slim else 30
+    tab_bg = "var(--bs)" if flat_slim else "var(--br)"
+    tab_html = "".join(
+        f'<div style="display:flex;align-items:center;gap:5px;padding:{"3px 8px" if flat_slim else "4px 9px"};border-radius:{"4px" if flat_slim else "6px 6px 0 0"};'
+        f'background:{"var(--ba)" if (flat_slim and i==act_tab) else ("var(--bs)" if i==act_tab else "transparent")};color:{"var(--t1)" if i==act_tab else "var(--t2)"};'
+        f'max-width:175px;font-size:{"0.76em" if flat_slim else "0.8em"}">{_favicon_dot(i)}<span class="tr">{html.escape(title)}</span></div>'
+        for i, title in enumerate(tabs)
+    )
+    url = rng.choice([
+        "eh670.github.io/ui-privacy-redact/",
+        "github.com/org/internal-agent/pulls",
+        "localhost:3000/preview",
+        "docs.internal.dev/api/v2",
+    ])
+    web_body = _inner_web_search_card(rng, dark_bg=(t in DARK_THEMES)) if rng.random() < 0.5 else _inner_docs_content(rng)
+
+    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div class="win-body">
+        <aside class="side" style="width:{sw}px;min-width:{sw}px;padding:8px 6px;gap:5px">
+          <div class="row" style="padding:4px 7px;font-size:.86em">{ICO_PLUS}<span>New Conversation</span></div>
+          <div class="row" style="padding:3px 7px;font-size:.82em">{ICO_LIST}<span>Plugins</span></div>
+          <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;gap:1px" data-privacy-class="chat_sidebar">
+            <div class="sh"><span>Projects</span></div>
+            {"".join(side_rows)}
+          </div>
+          <div class="row" style="border-top:1px solid var(--bd);border-radius:0;padding-top:5px;font-size:.84em">{ICO_GEAR}<span>Settings</span></div>
+        </aside>
+        <main class="main" style="padding:18px 24px;gap:12px;border-right:1px solid var(--bd)">
+          <div style="font-weight:600;color:var(--t1)">{html.escape(projs[0])}</div>
+          <p style="color:var(--t2);line-height:1.65">Inspecting live browser preview alongside local workspace history and code diffs.</p>
+          <pre>{html.escape(rng.choice(CODE_SNIPPETS))}</pre>
+          <div class="box" style="margin-top:auto;justify-content:space-between"><span>Ask anything...</span><span>↵</span></div>
+        </main>
+        <section style="width:{browser_pct}%;min-width:240px;display:flex;flex-direction:column;background:var(--bm);overflow:hidden">
+          <div data-privacy-class="browser_tabs">
+            <div style="height:{tab_bar_h}px;background:{tab_bg};display:flex;align-items:{"center" if flat_slim else "flex-end"};padding:0 6px;gap:3px;overflow:hidden">{tab_html}<span style="padding:3px 6px;color:var(--tm)">+</span></div>
+            <div style="height:{url_bar_h}px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 10px;gap:8px">
+              <span style="color:var(--tm);font-size:.82em">← → ↻</span>
+              <div class="box" style="flex:1;padding:1px 10px;border-radius:99px;font-size:.78em">{url}</div>
+            </div>
+          </div>
+          <div class="main">{web_body}</div>
+        </section>
+      </div>
+    </div>'''
+    return body, t, "AI Agent + Embedded Browser"
 
 
 def build_email_client(rng: random.Random) -> tuple[str, Theme, str]:
@@ -891,25 +1069,57 @@ def build_neg_game_launcher(rng: random.Random) -> tuple[str, Theme, str]:
     return body, t, "Game Library"
 
 
+def build_neg_code_editor_tabs(rng: random.Random) -> tuple[str, Theme, str]:
+    """Sidebar-free multi-tab code editor + terminal (HARD NEGATIVE: code editor tabs != browser_tabs)."""
+    t = rng.choice([THEMES[5], THEMES[0], THEMES[7], THEMES[8]])
+    files = ["detector.py", "watch.py", "clipboard.py", "app.js", "index.html", "pyproject.toml", "README.md"]
+    picked = rng.sample(files, k=rng.randint(4, 6))
+    act = rng.randint(0, len(picked) - 1)
+    tabs = "".join(
+        f'<div style="display:flex;align-items:center;gap:6px;padding:6px 14px;font-size:.85em;'
+        f'background:{"var(--bm)" if i==act else "var(--bs)"};color:{"var(--t1)" if i==act else "var(--t2)"};'
+        f'border-right:1px solid var(--bd);border-top:{"2px solid var(--ac)" if i==act else "2px solid transparent"}">'
+        f'<span>{f}</span><span style="opacity:.5">×</span></div>'
+        for i, f in enumerate(picked)
+    )
+    code = "".join(
+        f'<div style="display:flex;padding:0 16px;line-height:1.65"><span style="width:36px;color:var(--tm);text-align:right;margin-right:14px">{i+1}</span>'
+        f'<span class="tr">{html.escape(ln)}</span></div>'
+        for i, ln in enumerate(rng.choice(CODE_SNIPPETS).strip().splitlines())
+    )
+    body = f'''<div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <div style="height:34px;background:var(--bs);border-bottom:1px solid var(--bd);display:flex;overflow:hidden">{tabs}</div>
+      <div style="flex:1;background:var(--bm);padding:14px 0;font-family:Consolas,monospace;overflow:hidden">{code}</div>
+      <div style="height:150px;background:var(--br);border-top:1px solid var(--bd);padding:10px 16px;font-family:Consolas,monospace;font-size:.86em;color:var(--t2)">
+        <div style="color:var(--tm);margin-bottom:6px">TERMINAL · powershell</div>
+        <div>$ python -m unittest discover -s tests -v</div>
+        <div style="color:#4ade80">Ran 14 tests in 0.026s — OK</div>
+      </div>
+    </div>'''
+    return body, t, "Code Editor"
+
+
 POSITIVE_BUILDERS = [
-    (build_ai_workspace, 0.18),
-    (build_im_desktop, 0.22),
-    (build_channel_workspace, 0.14),
-    (build_ide_workspace, 0.14),
-    (build_browser_vertical_tabs, 0.12),
-    (build_browser_horizontal_tabs, 0.13),
-    (build_email_client, 0.07),
+    (build_ai_workspace, 0.16),
+    (build_ai_browser_split, 0.14),
+    (build_im_desktop, 0.18),
+    (build_channel_workspace, 0.12),
+    (build_ide_workspace, 0.15),
+    (build_browser_vertical_tabs, 0.09),
+    (build_browser_horizontal_tabs, 0.10),
+    (build_email_client, 0.06),
 ]
 
 NEGATIVE_BUILDERS = [
-    (build_neg_web_card, 0.13),
-    (build_neg_icon_rail_app, 0.12),
-    (build_neg_nav_app, 0.10),
-    (build_neg_media_player, 0.13),
-    (build_neg_design_tool, 0.11),
-    (build_neg_spreadsheet_table, 0.14),
-    (build_neg_file_explorer, 0.12),
-    (build_neg_game_launcher, 0.10),
+    (build_neg_web_card, 0.12),
+    (build_neg_icon_rail_app, 0.11),
+    (build_neg_nav_app, 0.09),
+    (build_neg_media_player, 0.12),
+    (build_neg_design_tool, 0.10),
+    (build_neg_spreadsheet_table, 0.13),
+    (build_neg_file_explorer, 0.11),
+    (build_neg_game_launcher, 0.09),
+    (build_neg_code_editor_tabs, 0.08),
     (build_neg_github_or_terminal, 0.05),
 ]
 

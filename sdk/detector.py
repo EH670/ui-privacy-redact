@@ -238,10 +238,20 @@ def redact_image(
     mode: str = "blur",
     strength: int = 16,
     draw_boxes: bool = False,
+    pad: int = 0,
 ) -> Image.Image:
     out = image.convert("RGB").copy()
+    w, h = out.size
+    pad = max(0, int(pad))
     for d in detections:
         x1, y1, x2, y2 = d.bbox
+        if pad > 0:
+            x1 = max(0, x1 - pad)
+            y1 = max(0, y1 - pad)
+            x2 = min(w, x2 + pad)
+            y2 = min(h, y2 + pad)
+        if x2 <= x1 or y2 <= y1:
+            continue
         region = out.crop((x1, y1, x2, y2))
         if mode == "mosaic":
             block = max(6, strength)

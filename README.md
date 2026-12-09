@@ -14,10 +14,12 @@ Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window
 
 Download weights from [GitHub Releases](https://github.com/EH670/ui-privacy-redact/releases):
 
-| Model | Backbone | ONNX Size | CPU / WebGPU Latency | Val `mAP50` (`50–95`) | 25-Case Red-Team (`conf=0.50`) | 12 FP Traps (`@0.25`) | Recommended For |
+| Model | Backbone | ONNX Size | CPU / WebGPU Latency | Val `mAP50` (`50–95`) | 25-Case Red-Team (`conf=0.50`) | 4K HiDPI (`3840×2160`) | Recommended For |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`ui_privacy_v6_n.onnx`** | `YOLO11n` | `10.37 MB` | `~55 ms` / `~30–55 ms` | `0.986` (`0.977`) | **`23 / 25`** (`12/12` zero FP) | **`0 FP`** | Browser WebGPU/WASM demo, fast CPU |
-| **`ui_privacy_v6_s.onnx`** | `YOLO11s` | `36.38 MB` | `~90 ms` | `0.984` (`0.979`) | **`23 / 25`** (`12/12` zero FP, `3/3` new v6 traps) | **`0 FP`** | Desktop clipboard watcher, ultrawide split-screen, agent middleware |
+| **`ui_privacy_v6_n_int8.onnx`** | `YOLO11n INT8` | `4.33 MB` | `~45 ms` CPU (`~70 MB` 4K peak) | — *(PTQ)* | **`23 / 25`** (`12/12` zero FP) | **`25 / 25`** (`IoU 0.934`) | Ultra-low-RAM desktop default (`.ort` mmap) |
+| **`ui_privacy_v6_s_int8.onnx`** | `YOLO11s INT8` | `11.95 MB` | `~63 ms` CPU (`~82 MB` 4K peak) | — *(PTQ)* | **`24 / 25`** (`12/12` zero FP, `18/18` recall) | **`23 / 25`** (`IoU 0.909`) | High-recall desktop & native 4K (`< 100 MB` peak) |
+| **`ui_privacy_v6_n.onnx`** | `YOLO11n FP32` | `10.37 MB` | `~55 ms` / `~30–55 ms` | `0.986` (`0.977`) | **`23 / 25`** (`12/12` zero FP) | **`25 / 25`** (`IoU 0.939`) | Browser WebGPU/WASM demo, DirectML GPU |
+| **`ui_privacy_v6_s.onnx`** | `YOLO11s FP32` | `36.38 MB` | `~90 ms` | `0.984` (`0.979`) | **`23 / 25`** (`12/12` zero FP, `3/3` new v6 traps) | **`22 / 25`** (`IoU 0.906`) | DirectML GPU acceleration, reference FP32 |
 
 > Previous `v5` weights (`ui_privacy_v5_n.onnx`, `ui_privacy_v5_s.onnx`) remain available under `v0.5.0-beta` / `v0.6.0-beta` releases (`v5_s` scores `21/25` on the expanded 25-case benchmark).
 

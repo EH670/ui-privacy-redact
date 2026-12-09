@@ -2,7 +2,10 @@
 
 [![CI](https://github.com/EH670/ui-privacy-redact/actions/workflows/ci.yml/badge.svg)](https://github.com/EH670/ui-privacy-redact/actions/workflows/ci.yml)
 [![Live Demo (WebGPU / WASM)](https://img.shields.io/badge/Live_Demo-WebGPU_%2F_WASM-10b981)](https://eh670.github.io/ui-privacy-redact/)
+[![Windows Desktop App](https://img.shields.io/badge/Windows_Tray_App-ui--privacy--redact--desktop-0078d4)](https://github.com/EH670/ui-privacy-redact-desktop)
 [![Releases](https://img.shields.io/github/v/release/EH670/ui-privacy-redact?include_prereleases)](https://github.com/EH670/ui-privacy-redact/releases)
+
+> **Looking for a ready-to-use Windows system-tray auto-redactor?** Try the standalone pure-Rust desktop app **[EH670/ui-privacy-redact-desktop](https://github.com/EH670/ui-privacy-redact-desktop)** — zero WebView, `~0.6 MB` standby RAM, `<90 MB` 4K peak, seamless halo Blur / global-grid Mosaic, zero-race in-flight `Ctrl+V` paste guard, `Ctrl+Z` undo, and UAC-free Administrator autostart. ([Download Latest Windows x64 Portable](https://github.com/EH670/ui-privacy-redact-desktop/releases/latest))
 
 Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window dataset pipeline, Python CLI/SDK, and zero-upload browser WebGPU/WASM demo for automatically redacting sensitive UI containers in screenshots — including chat sidebars, IM contact/member lists, email inboxes, IDE project trees, and browser tab/URL strips.
 

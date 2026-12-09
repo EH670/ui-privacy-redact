@@ -1,6 +1,10 @@
 # ui-privacy-redact
 
-Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window dataset pipeline, Python CLI/SDK, and zero-upload browser WASM demo for automatically redacting sensitive UI containers in screenshots — including chat sidebars, IM contact/member lists, email inboxes, IDE project trees, and browser tab/URL strips.
+[![CI](https://github.com/EH670/ui-privacy-redact/actions/workflows/ci.yml/badge.svg)](https://github.com/EH670/ui-privacy-redact/actions/workflows/ci.yml)
+[![Live Demo (WebGPU / WASM)](https://img.shields.io/badge/Live_Demo-WebGPU_%2F_WASM-10b981)](https://eh670.github.io/ui-privacy-redact/)
+[![Releases](https://img.shields.io/github/v/release/EH670/ui-privacy-redact?include_prereleases)](https://github.com/EH670/ui-privacy-redact/releases)
+
+Lightweight, 100% offline **UI privacy region detector**, synthetic multi-window dataset pipeline, Python CLI/SDK, and zero-upload browser WebGPU/WASM demo for automatically redacting sensitive UI containers in screenshots — including chat sidebars, IM contact/member lists, email inboxes, IDE project trees, and browser tab/URL strips.
 
 > Unlike OCR/regex PII redactors that only catch formatted text (emails, phone numbers, API keys), `ui-privacy-redact` detects **unstructured layout-level privacy containers** (private conversation titles, workspace folder trees, Slack/Discord `# channels`, IM contacts, and browser tabs/URL bars) locally in ~`50 ms` on CPU with zero cloud calls.
 
@@ -68,9 +72,12 @@ redacted = redact_image(img, detections, mode="blur", strength=16)
 redacted.save("redacted.png")
 ```
 
-### 4. Offline Browser Demo (ONNX Runtime Web / WASM)
+### 4. Offline Browser Demo (ONNX Runtime Web · WebGPU / WASM)
 
-Run the zero-build static web app locally (no image data ever leaves your browser):
+Try it immediately in your browser — **zero image uploads**, runs 100% locally via WebGPU (`~30–55 ms`) with automatic WASM fallback:
+
+- **Live Demo (auto-loads `ui_privacy_v5_n.onnx`)**: https://eh670.github.io/ui-privacy-redact/
+- Or run locally from source:
 
 ```bash
 python -m http.server -d web 8080
@@ -78,10 +85,11 @@ python -m http.server -d web 8080
 ```
 
 Features:
-- Load any exported `.onnx` weight file directly from disk (or pass `?model=./ui_privacy_v5_n.onnx`)
-- Drag-and-drop or `Ctrl+V` paste screenshots directly from your clipboard
-- Toggle individual privacy categories (`chat_sidebar`, `contact_list`, `project_tree`, `browser_tabs`)
-- **Click any detected box directly on the canvas** to override redaction on/off before exporting PNG
+- **WebGPU-first with automatic WASM fallback** and background kernel warmup
+- One-click built-in synthetic sample screenshots, drag-and-drop, or `Ctrl+V` clipboard paste
+- Instant `<1 ms` confidence threshold filtering and per-category toggles (`chat_sidebar`, `contact_list`, `project_tree`, `browser_tabs`)
+- **Click any box** to toggle redaction on/off, **drag anywhere** on the image to add a manual mask, then **Copy PNG** to clipboard or **Download PNG**
+- Load any custom exported `.onnx` weight file from disk (or pass `?model=./ui_privacy_v5_s.onnx`)
 
 ### 5. Synthetic Data, Red-Team Benchmark & Tests
 

@@ -39,10 +39,10 @@ pip install -e .
 pip install -e ".[synth]"
 ```
 
-### 2. CLI Usage (Single File or Batch Directory)
+### 2. CLI Usage (Single File, Batch Directory, or Clipboard Auto-Redact)
 
 ```bash
-# Redact a single screenshot
+# Redact a single screenshot (--model auto-detects local models/ui_privacy_v5_n.onnx if omitted)
 ui-privacy-redact \
   --model models/ui_privacy_v5_n.onnx \
   --input screenshot.png \
@@ -57,7 +57,16 @@ ui-privacy-redact \
   --out ./clean_screenshots/ \
   --categories chat_sidebar,contact_list,browser_tabs \
   --mode mosaic
+
+# Clipboard auto-redaction watcher (Windows native / macOS):
+# Capture with Win+Shift+S / PrtSc -> auto-redact in ~55 ms -> Ctrl+V directly
+ui-privacy-redact watch --mode blur --beep
 ```
+
+Clipboard watcher highlights:
+- Zero idle CPU on Windows via native `GetClipboardSequenceNumber` polling + content-hash loop prevention
+- Leaves clipboard untouched when no privacy regions are detected
+- Global hotkeys on Windows (`--no-hotkeys` to disable): **`Ctrl+Alt+Shift+P`** pauses/resumes; **`Ctrl+Alt+Shift+Z`** restores the last unredacted original screenshot to clipboard without re-triggering
 
 ### 3. Python SDK API
 

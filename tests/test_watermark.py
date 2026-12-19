@@ -259,6 +259,54 @@ class TestWatermarkStripAndReveal(unittest.TestCase):
         resynced = cleaned.resize(base.size, Image.Resampling.BICUBIC)
         self.assertLessEqual(abs(decode_acc(resynced) - 0.5), 0.1875)
 
+    def test_smooth_gradient_stays_banding_free_and_lsb_balanced(self) -> None:
+        w, h = 320, 240
+        xs = np.linspace(140.0, 225.0, w, dtype=np.float32)[None, :]
+        ys = np.linspace(0.0, 30.0, h, dtype=np.float32)[:, None]
+        grad_arr = np.stack(
+            [
+                np.clip(xs - ys * 0.4, 0, 255),
+                np.clip(xs - ys * 0.2, 0, 255),
+                np.clip(xs + ys * 0.3, 0, 255),
+            ],
+            axis=2,
+        )
+        grad_img = Image.fromarray(np.rint(grad_arr).astype(np.uint8), mode="RGB")
+
+        for lvl in ("light", "medium", "strong"):
+            cleaned, _ = strip_watermark(grad_img, level=lvl, seed=42)
+            ca = np.asarray(cleaned, dtype=np.uint8)
+            lsb_ones = float(np.mean(ca[:, :, 0] & 1))
+            self.assertGreaterEqual(lsb_ones, 0.38, f"{lvl} introduced even-LSB bias: {lsb_ones}")
+            self.assertLessEqual(lsb_ones, 0.62, f"{lvl} introduced odd-LSB bias: {lsb_ones}")
+            # Smooth horizontal gradient must not develop coarse staircase jumps >= 4 levels
+            y_ch = 0.299 * ca[:, :, 0] + 0.587 * ca[:, :, 1] + 0.114 * ca[:, :, 2]
+            jump_rate = float(np.mean(np.abs(np.diff(y_ch, axis=1)) >= 4.0))
+            self.assertLess(jump_rate, 0.005, f"{lvl} created visible gradient banding: {jump_rate}")
+
+    def test_straight_vertical_line_remains_straight_and_aspect_locked(self) -> None:
+        w, h = 640, 400
+        img = Image.new("RGB", (w, h), (220, 218, 212))
+        d = ImageDraw.Draw(img)
+        d.rectangle([220, 0, 228, h], fill=(24, 26, 28))
+
+        orig_ar = w / float(h)
+        for lvl in ("medium", "strong"):
+            cleaned, _ = strip_watermark(img, level=lvl, seed=42)
+            out_ar = cleaned.width / float(cleaned.height)
+            self.assertLess(abs(out_ar - orig_ar) / orig_ar, 0.005, f"{lvl} distorted aspect ratio: {out_ar} vs {orig_ar}")
+
+            gray = np.asarray(cleaned.convert("L"), dtype=np.float32)
+            # Track x-centroid of the dark vertical bar across rows: must remain razor straight (std < 0.35px)
+            xs = []
+            for row in range(30, gray.shape[0] - 30):
+                dark = np.where(gray[row] < 100.0)[0]
+                if len(dark) > 0:
+                    xs.append(float(np.mean(dark)))
+            self.assertGreater(len(xs), 100)
+            self.assertLess(float(np.std(xs)), 0.35, f"{lvl} bent straight vertical line (std={np.std(xs):.3f}px)")
+            self.assertLess(float(np.max(xs) - np.min(xs)), 1.2, f"{lvl} waved vertical line (span={np.max(xs)-np.min(xs):.3f}px)")
+
 
 if __name__ == "__main__":
     unittest.main()

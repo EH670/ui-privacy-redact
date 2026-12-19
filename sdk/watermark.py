@@ -1,12 +1,13 @@
-"""Offline hidden-watermark stripping and reveal diagnostics for UI screenshots.
+"""Offline hidden-watermark stripping and reveal diagnostics for UI & mixed screenshots.
 
-Uses only NumPy + Pillow (zero heavy dependencies). Tuned via multi-seed Pareto sweeps
-to preserve crisp UI text and colored controls while neutralizing 7 hidden/blind watermark families:
-  1. File metadata / PNG text chunks / EXIF payloads
+Uses only NumPy + Pillow (zero heavy dependencies). Tuned for zero visible geometric distortion
+(straight lines stay straight, smooth photo gradients stay banding-free, colored UI controls
+stay vivid) while neutralizing 7 hidden/blind watermark families:
+  1. File metadata / PNG text chunks / EXIF / C2PA JUMBF segments
   2. Low-opacity tiled dark/light text watermarks (±1..±8 RGB shifts)
   3. High-amplitude blue/chroma-channel stealth watermarks (via asymmetric YCbCr snapping)
-  4. Spatial LSB steganography
-  5. 2D FFT frequency-domain peak watermarks
+  4. Spatial LSB steganography (with balanced ~0.50 natural LSB statistics)
+  5. 2D FFT multi-carrier frequency-domain peak blind watermarks
   6. 8x8 DCT mid-frequency pair & DWT-DCT-SVD QIM blind watermarks (resisting resync search)
   7. 2D spread-spectrum PN blind watermarks
 """
@@ -37,26 +38,6 @@ class WatermarkStats:
     flat_ratio: float
 
 
-def _estimate_local_background(image: Image.Image, downscale: int = 4, median_size: int = 5) -> np.ndarray:
-    """Estimate clean local surface colors via nearest-subsampled median filter (~20px window).
-
-    NEAREST subsampling avoids blending crisp text/panel edges into the background estimate,
-    while the median filter recovers the exact underlying UI background color across tiled watermarks.
-    """
-    rgb = image.convert("RGB")
-    w, h = rgb.size
-    ds = max(1, downscale)
-    sw = max(8, w // ds)
-    sh = max(8, h // ds)
-    small = rgb.resize((sw, sh), Image.Resampling.NEAREST)
-    k = median_size if median_size % 2 == 1 else median_size + 1
-    k = max(3, min(k, sw if sw % 2 == 1 else sw - 1, sh if sh % 2 == 1 else sh - 1))
-    if k >= 3:
-        small = small.filter(ImageFilter.MedianFilter(size=k))
-    up = small.resize((w, h), Image.Resampling.NEAREST)
-    return np.asarray(up, dtype=np.int16)
-
-
 def _luma_gradient_map(y_plane: np.ndarray) -> np.ndarray:
     """Fast 1px luminance finite-difference gradient to protect crisp UI text anti-aliasing."""
     grad = np.zeros_like(y_plane)
@@ -69,6 +50,49 @@ def _luma_gradient_map(y_plane: np.ndarray) -> np.ndarray:
     return grad
 
 
+def _estimate_hybrid_background(
+    image: Image.Image,
+    downscale: int = 4,
+    median_size: int = 5,
+    edge_jump: float = 10.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Edge-preserving hybrid local background estimator (returns float32 `(bg, small_grad_up)`).
+
+    - Downsamples with NEAREST + applies a median filter to reject thin tiled watermark strokes
+      without bleeding crisp UI text into the background estimate.
+    - Upsamples with NEAREST across sharp UI panel boundaries (`small_grad > edge_jump`) so dark
+      headers/sidebars never bleed into adjacent light panels.
+    - Upsamples with BILINEAR on smooth continuous ramps (`small_grad <= edge_jump`) so photo
+      gradients (skies, sunlit walls, vignettes) stay silky-smooth with zero 4x4 staircase blocks.
+    """
+    rgb = image.convert("RGB")
+    w, h = rgb.size
+    ds = max(1, downscale)
+    sw = max(8, w // ds)
+    sh = max(8, h // ds)
+
+    small = rgb.resize((sw, sh), Image.Resampling.NEAREST)
+    k = median_size if median_size % 2 == 1 else median_size + 1
+    k = max(3, min(k, sw if sw % 2 == 1 else sw - 1, sh if sh % 2 == 1 else sh - 1))
+    if k >= 3:
+        small = small.filter(ImageFilter.MedianFilter(size=k))
+
+    s_arr = np.asarray(small, dtype=np.float32)
+    sy = 0.299 * s_arr[:, :, 0] + 0.587 * s_arr[:, :, 1] + 0.114 * s_arr[:, :, 2]
+    sg = _luma_gradient_map(sy)
+
+    bg_near = np.asarray(small.resize((w, h), Image.Resampling.NEAREST), dtype=np.float32)
+    bg_lin = np.asarray(small.resize((w, h), Image.Resampling.BILINEAR), dtype=np.float32)
+    sg_up = np.asarray(
+        Image.fromarray(np.clip(sg, 0, 255).astype(np.uint8), mode="L").resize((w, h), Image.Resampling.NEAREST),
+        dtype=np.float32,
+    )
+
+    hard_jump = sg_up > edge_jump
+    bg = np.where(hard_jump[..., None], bg_near, bg_lin)
+    return bg, sg_up
+
+
 def _flatten_ycbcr_and_lsb(
     image: Image.Image,
     y_hard: float,
@@ -78,15 +102,20 @@ def _flatten_ycbcr_and_lsb(
     lsb_bits: int,
     rng: np.random.Generator,
     median_size: int = 5,
+    chroma_only: bool = False,
 ) -> tuple[Image.Image, float]:
-    """Asymmetric YCbCr flat-surface snapping + non-flat LSB scrambling.
+    """Gradient-safe, texture-aware asymmetric YCbCr snapping + balanced LSB scrambling.
 
-    Strict luminance threshold (`y_hard`/`y_delta`) protects sharp dark/gray text and 1px UI dividers,
-    while wider chroma tolerance (`c_delta`) eliminates high-amplitude blue/yellow stealth text
-    (e.g. -16..-24 B-channel shifts) that humans barely perceive on flat surfaces.
+    - Pure flat UI panels (`sg_up <= 1.0`): full YCbCr thresholds erase ±4..±7 dark/light text
+      and ±14..±22 blue/yellow stealth chroma text while keeping crisp text & colored controls intact.
+    - Smooth gradients & natural photo textures (`sg_up > 1.0`): smoothly attenuates luma snapping
+      and uses bilinear background + sub-pixel dithering so wood grain/shadows never turn blocky
+      and LSB parity stays balanced (~0.50) instead of leaving an artificial even-LSB bias.
+    - Tail pass (`chroma_only=True`): cleans only 4:2:0 JPEG Cb/Cr chroma ringing on flat UI areas
+      without touching luminance, eliminating any contour rings on smooth gradients.
     """
     arr = np.asarray(image.convert("RGB"), dtype=np.float32)
-    bg = _estimate_local_background(image, downscale=4, median_size=median_size).astype(np.float32)
+    bg, sg_up = _estimate_hybrid_background(image, downscale=4, median_size=median_size, edge_jump=14.0)
 
     dr = arr[:, :, 0] - bg[:, :, 0]
     dg = arr[:, :, 1] - bg[:, :, 1]
@@ -100,12 +129,41 @@ def _flatten_ycbcr_and_lsb(
     y_plane = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
     grad = _luma_gradient_map(y_plane)
 
-    flat_mask = (dc <= c_delta) & ((dy <= y_hard) | ((dy <= y_delta) & (grad < edge_thresh)))
+    hard_jump = sg_up > 14.0
+    # Smooth photo textures / wood grain sit in `2.5 < sg_up <= 14`: attenuate luma snapping to
+    # preserve natural texture. Pure flat UI (`sg_up <= 2.5`) and sharp UI panel borders (`sg_up > 14`,
+    # where bg uses NEAREST) keep full strength so watermarks near headers/dividers are erased cleanly.
+    tex_scale = np.where(
+        hard_jump,
+        1.0,
+        np.clip(1.0 - np.maximum(sg_up - 2.5, 0.0) / 4.0, 0.20, 1.0),
+    )
+    eff_y_hard = y_hard * tex_scale
+    eff_y_delta = y_delta * tex_scale
+
+    flat_mask = (dc <= c_delta) & ((dy <= eff_y_hard) | ((dy <= eff_y_delta) & (grad < edge_thresh)))
     flat_ratio = float(np.mean(flat_mask))
 
-    out = np.rint(arr).astype(np.int16)
-    bg_clean = np.rint(bg).astype(np.int16) & (~1)
-    out[flat_mask] = bg_clean[flat_mask]
+    if chroma_only:
+        bg_cb = -0.168736 * bg[:, :, 0] - 0.331264 * bg[:, :, 1] + 0.5 * bg[:, :, 2]
+        bg_cr = 0.5 * bg[:, :, 0] - 0.418688 * bg[:, :, 1] - 0.081312 * bg[:, :, 2]
+        new_r = y_plane + 1.402 * bg_cr
+        new_g = y_plane - 0.344136 * bg_cb - 0.714136 * bg_cr
+        new_b = y_plane + 1.772 * bg_cb
+        chroma_snapped = np.stack([new_r, new_g, new_b], axis=2)
+
+        chroma_mask = flat_mask & ((sg_up <= 2.0) | hard_jump)
+        out_f = np.where(chroma_mask[..., None], chroma_snapped, arr)
+        out = np.clip(np.rint(out_f), 0, 255).astype(np.int16)
+    else:
+        dither_mask = flat_mask & (sg_up > 0.0) & (~hard_jump)
+        bg_out = bg.copy()
+        n_dith = int(np.sum(dither_mask))
+        if n_dith > 0:
+            bg_out[dither_mask] += rng.uniform(-0.5, 0.5, size=(n_dith, 3)).astype(np.float32)
+
+        out_f = np.where(flat_mask[..., None], bg_out, arr)
+        out = np.clip(np.rint(out_f), 0, 255).astype(np.int16)
 
     if lsb_bits > 0:
         non_flat = ~flat_mask
@@ -118,44 +176,49 @@ def _flatten_ycbcr_and_lsb(
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB"), round(flat_ratio, 4)
 
 
-def _apply_dual_scale_illumination_drift(
+def _apply_smooth_daylight_drift(
     image: Image.Image,
-    amp: float,
+    ramp_amp: float,
+    broad_amp: float,
     rng: np.random.Generator,
 ) -> Image.Image:
-    """Apply an imperceptible dual-scale smooth luminance field (macro + meso waves).
+    """Apply an imperceptible global daylight ramp + ultra-broad smooth illumination field.
 
-    Zero edge blur to UI text, while wrapping DWT-DCT-SVD QIM singular values (`S[0] % d`)
-    continuously across full quantization periods even inside narrow 220px UI sidebars,
-    preventing forensic resynchronization recovery.
+    Replaces short-wavelength ripples that caused visible clouds on matte surfaces: a smooth
+    corner-to-corner diagonal ramp (~0.008 gray/px) plus a single canvas-scale cosine sweeps
+    DWT-DCT-SVD QIM singular values (`S[0] % d`) smoothly across full quantization periods
+    with zero edge blur and zero localized clouds. Tapered to 0 near pure black and pure white.
     """
-    if amp <= 0.0:
+    if ramp_amp <= 0.0 and broad_amp <= 0.0:
         return image.convert("RGB")
     arr = np.asarray(image.convert("RGB"), dtype=np.float32)
     h, w, _ = arr.shape
     if w < 32 or h < 32:
         return image.convert("RGB")
 
-    ys = np.arange(h, dtype=np.float32)[:, None]
-    xs = np.arange(w, dtype=np.float32)[None, :]
-    p = rng.uniform(0.0, 2.0 * np.pi, size=4)
-
-    w1 = float(rng.uniform(620.0, 960.0))
-    h1 = float(rng.uniform(520.0, 860.0))
-    w2 = float(rng.uniform(180.0, 260.0))
-    h2 = float(rng.uniform(180.0, 260.0))
-
-    macro = np.sin(2.0 * np.pi * xs / w1 + p[0]) * np.cos(2.0 * np.pi * ys / h1 + p[1])
-    meso = (
-        np.sin(2.0 * np.pi * (xs / w2 + ys / h2) + p[2])
-        + 0.5 * np.cos(2.0 * np.pi * (xs / w2 - ys / h2) + p[3])
-    ) / 1.5
-    # Taper near pure black (0) / pure white (255) so clean white pages stay spotless while
-    # dark/mid-tone UI surfaces and text blocks get full QIM singular-value phase randomization.
     y_ch = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
-    taper = np.clip(np.minimum(y_ch / 18.0, (255.0 - y_ch) / 14.0), 0.0, 1.0)
-    field = amp * (0.45 * macro + 0.45 * meso) * taper
-    out = np.clip(np.rint(arr + field[..., None]), 0, 255).astype(np.uint8)
+    taper = np.clip(np.minimum(y_ch / 10.0, (255.0 - y_ch) / 14.0), 0.0, 1.0)
+
+    yn = np.linspace(-1.0, 1.0, h, dtype=np.float32)[:, None]
+    xn = np.linspace(-1.0, 1.0, w, dtype=np.float32)[None, :]
+
+    delta = np.zeros((h, w), dtype=np.float32)
+    if ramp_amp > 0.0:
+        theta = float(rng.uniform(0.0, 2.0 * np.pi))
+        ramp = (xn * np.cos(theta) + yn * np.sin(theta)) / 1.15
+        delta += ramp_amp * ramp
+
+    if broad_amp > 0.0:
+        ys = np.arange(h, dtype=np.float32)[:, None]
+        xs = np.arange(w, dtype=np.float32)[None, :]
+        p = rng.uniform(0.0, 2.0 * np.pi, size=3)
+        wx = float(rng.uniform(max(420.0, w * 0.55), max(680.0, w * 0.95)))
+        hy = float(rng.uniform(max(360.0, h * 0.55), max(600.0, h * 0.95)))
+        broad = 0.6 * np.sin(2.0 * np.pi * xs / wx + p[0]) * np.cos(2.0 * np.pi * ys / hy + p[1])
+        broad += 0.4 * np.cos(2.0 * np.pi * (xs / (wx * 0.72) + ys / (hy * 0.72)) + p[2])
+        delta += broad_amp * broad
+
+    out = np.clip(np.rint(arr + (delta * taper)[..., None]), 0, 255).astype(np.uint8)
     return Image.fromarray(out, mode="RGB")
 
 
@@ -163,87 +226,47 @@ def _desync_crop_and_scale(
     image: Image.Image,
     crop_range: tuple[int, int],
     scale_range: tuple[float, float],
+    max_aspect_delta: float,
     rng: np.random.Generator,
+    unsharp_percent: int = 0,
 ) -> Image.Image:
-    """Single-pass Lanczos asymmetric border crop + anisotropic resize to break 8x8/FFT/PN sync."""
+    """Straight-line-preserving asymmetric border crop + aspect-locked Lanczos scale.
+
+    Breaks 8x8 DCT, FFT, SVD, and PN spread-spectrum synchronization without bending straight
+    UI/architectural lines or noticeably squishing proportions (aspect drift <= 0.25%).
+    """
     w, h = image.size
     lo, hi = crop_range
-    if w > hi * 4 + 64 and h > hi * 4 + 64:
-        cl = int(rng.integers(lo, hi + 1))
+    if hi > 0 and w > hi * 4 + 64 and h > hi * 4 + 64:
         ct = int(rng.integers(lo, hi + 1))
-        cr = int(rng.integers(lo, hi + 1))
         cb = int(rng.integers(lo, hi + 1))
+        # Match horizontal crop sum proportionally to aspect ratio while keeping cl != cr asymmetric
+        ar = w / float(h)
+        target_h = int(round((ct + cb) * ar))
+        min_h = max(2 * lo, min(target_h, 2 * hi + 4))
+        max_h = max(min_h, min(int(round(hi * 2 * max(1.0, ar))), w // 20))
+        tot_h = max(min_h, min(target_h, max_h))
+        cl_lo = max(lo, tot_h - max(hi, tot_h - lo))
+        cl_hi = max(cl_lo, min(tot_h - lo, max(hi, tot_h - lo)))
+        cl = int(rng.integers(cl_lo, cl_hi + 1))
+        cr = max(lo, tot_h - cl)
+        if cl == cr and cr + 1 < w - cl - 32:
+            cr += 1
         image = image.crop((cl, ct, w - cr, h - cb))
 
     cw, ch = image.size
-    sx = float(rng.uniform(*scale_range))
-    sy = float(rng.uniform(*scale_range))
-    if abs(sx - sy) < 0.005:
-        sy = max(scale_range[0], min(scale_range[1], sx - 0.006 if sx > scale_range[0] + 0.007 else sx + 0.006))
-    nw = max(32, int(round(cw * sx)))
-    nh = max(32, int(round(ch * sy)))
-    return image.resize((nw, nh), Image.Resampling.LANCZOS)
-
-
-def _combined_crop_scale_warp(
-    image: Image.Image,
-    crop_range: tuple[int, int],
-    scale_range: tuple[float, float],
-    warp_amp: float,
-    rng: np.random.Generator,
-    unsharp: bool = True,
-) -> Image.Image:
-    """Single-pass combined crop + anisotropic scale + smooth micro-wave warp (+ optional text edge restore).
-
-    Fusing warp and resize into one interpolation pass prevents double-resampling text softness.
-    """
-    arr = np.asarray(image.convert("RGB"), dtype=np.float32)
-    h, w, _ = arr.shape
-    if w < 32 or h < 32:
-        return image.convert("RGB")
-
-    lo, hi = crop_range
-    if w > hi * 4 + 64 and h > hi * 4 + 64:
-        cl = int(rng.integers(lo, hi + 1))
-        ct = int(rng.integers(lo, hi + 1))
-        cr = int(rng.integers(lo, hi + 1))
-        cb = int(rng.integers(lo, hi + 1))
+    s = float(rng.uniform(*scale_range))
+    if max_aspect_delta > 0.0:
+        sign = 1.0 if rng.random() > 0.5 else -1.0
+        ds = float(rng.uniform(max_aspect_delta * 0.4, max_aspect_delta)) * sign
     else:
-        cl = ct = cr = cb = 0
+        ds = 0.0
 
-    cw, ch = w - cl - cr, h - ct - cb
-    sx = float(rng.uniform(*scale_range))
-    sy = float(rng.uniform(*scale_range))
-    if abs(sx - sy) < 0.006:
-        sy = max(scale_range[0], min(scale_range[1], sx - 0.007 if sx > scale_range[0] + 0.008 else sx + 0.007))
-    nw = max(32, int(round(cw * sx)))
-    nh = max(32, int(round(ch * sy)))
-
-    ys = np.linspace(ct, ct + ch - 1, nh, dtype=np.float32)[:, None]
-    xs = np.linspace(cl, cl + cw - 1, nw, dtype=np.float32)[None, :]
-
-    if warp_amp > 0.0:
-        px = float(rng.uniform(220.0, 340.0))
-        py = float(rng.uniform(220.0, 340.0))
-        p1, p2, p3, p4 = rng.uniform(0.0, 2.0 * np.pi, size=4)
-        dx = warp_amp * (0.75 * np.sin(2.0 * np.pi * ys / py + p1) + 0.25 * np.cos(2.0 * np.pi * xs / px + p2))
-        dy = warp_amp * (0.75 * np.sin(2.0 * np.pi * xs / px + p3) + 0.25 * np.cos(2.0 * np.pi * ys / py + p4))
-        xs = np.clip(xs + dx, 0.0, float(w - 1))
-        ys = np.clip(ys + dy, 0.0, float(h - 1))
-
-    x0 = np.floor(xs).astype(np.int32)
-    y0 = np.floor(ys).astype(np.int32)
-    x1 = np.minimum(x0 + 1, w - 1)
-    y1 = np.minimum(y0 + 1, h - 1)
-
-    wx = (xs - x0)[..., None]
-    wy = (ys - y0)[..., None]
-
-    top = arr[y0, x0] * (1.0 - wx) + arr[y0, x1] * wx
-    bot = arr[y1, x0] * (1.0 - wx) + arr[y1, x1] * wx
-    res = Image.fromarray(np.clip(np.rint(top * (1.0 - wy) + bot * wy), 0, 255).astype(np.uint8), mode="RGB")
-    if unsharp:
-        res = res.filter(ImageFilter.UnsharpMask(radius=0.8, percent=70, threshold=8))
+    nw = max(32, int(round(cw * s)))
+    nh = max(32, int(round(ch * s * (1.0 + ds))))
+    res = image.resize((nw, nh), Image.Resampling.LANCZOS)
+    if unsharp_percent > 0:
+        res = res.filter(ImageFilter.UnsharpMask(radius=0.7, percent=unsharp_percent, threshold=8))
     return res
 
 
@@ -262,16 +285,15 @@ def strip_watermark(
     level: str = "medium",
     seed: int | None = None,
 ) -> tuple[Image.Image, WatermarkStats]:
-    """Strip hidden/blind watermarks while preserving UI text legibility and colored controls.
+    """Strip hidden/blind watermarks while keeping straight lines straight and gradients smooth.
 
-    Levels (Pareto-tuned across 7 watermark families):
-      - "none":   no-op (returns clean RGB copy with metadata stripped)
-      - "light":  metadata strip + asymmetric YCbCr snapping (y=5/6, c=14) + 1-bit LSB scramble
-      - "medium": YCbCr (y=6/8, c=18) + dual-scale illumination drift (±5.5) + Lanczos crop/scale
-                  + 4:2:0 JPEG (q=88) + YCbCr chroma tail cleanup
-      - "strong": YCbCr (y=7/9, c=22) + dual-scale illumination drift (±9.0) + single-pass combined
-                  crop/scale/micro-wave warp (±1.8px) with UnsharpMask edge restore + 4:2:0 JPEG (q=84)
-                  + YCbCr tail cleanup
+    Levels (Pareto-tuned across 7 watermark families + mixed photo/UI visual guardrails):
+      - "none":   no-op (returns clean RGB copy with all metadata / C2PA / EXIF stripped)
+      - "light":  metadata strip + gradient-safe YCbCr snapping (y=5/6, c=14) + balanced LSB scramble
+      - "medium": YCbCr (y=6/8, c=18) + subtle global daylight drift + aspect-locked Lanczos crop/scale
+                  + 4:2:0 JPEG (q=88) + chroma-only flat UI tail cleanup
+      - "strong": YCbCr (y=7/9, c=22) + smooth global daylight drift + aspect-locked Lanczos crop/scale
+                  with light edge-sharpness restore + 4:2:0 JPEG (q=84) + chroma-only flat UI tail cleanup
     """
     lvl = level.lower().strip()
     if lvl not in VALID_WATERMARK_LEVELS:
@@ -294,23 +316,51 @@ def strip_watermark(
         out, flat_ratio = _flatten_ycbcr_and_lsb(
             clean_rgb, y_hard=6.0, y_delta=8.0, c_delta=18.0, edge_thresh=20.0, lsb_bits=2, rng=rng
         )
-        out = _apply_dual_scale_illumination_drift(out, amp=5.5, rng=rng)
-        out = _desync_crop_and_scale(out, crop_range=(2, 6), scale_range=(0.974, 0.992), rng=rng)
+        out = _apply_smooth_daylight_drift(out, ramp_amp=4.8, broad_amp=3.0, rng=rng)
+        out = _desync_crop_and_scale(
+            out,
+            crop_range=(2, 5),
+            scale_range=(0.978, 0.990),
+            max_aspect_delta=0.0020,
+            rng=rng,
+            unsharp_percent=35,
+        )
         out = _jpeg_chroma_roundtrip(out, quality=88)
         out, _ = _flatten_ycbcr_and_lsb(
-            out, y_hard=5.0, y_delta=6.0, c_delta=14.0, edge_thresh=16.0, lsb_bits=1, rng=rng, median_size=7
+            out,
+            y_hard=5.0,
+            y_delta=6.0,
+            c_delta=16.0,
+            edge_thresh=18.0,
+            lsb_bits=0,
+            rng=rng,
+            median_size=5,
+            chroma_only=True,
         )
     else:  # strong
         out, flat_ratio = _flatten_ycbcr_and_lsb(
             clean_rgb, y_hard=7.0, y_delta=9.0, c_delta=22.0, edge_thresh=20.0, lsb_bits=2, rng=rng
         )
-        out = _apply_dual_scale_illumination_drift(out, amp=9.0, rng=rng)
-        out = _combined_crop_scale_warp(
-            out, crop_range=(4, 8), scale_range=(0.950, 0.982), warp_amp=1.8, rng=rng, unsharp=True
+        out = _apply_smooth_daylight_drift(out, ramp_amp=6.0, broad_amp=3.8, rng=rng)
+        out = _desync_crop_and_scale(
+            out,
+            crop_range=(3, 7),
+            scale_range=(0.970, 0.986),
+            max_aspect_delta=0.0022,
+            rng=rng,
+            unsharp_percent=40,
         )
         out = _jpeg_chroma_roundtrip(out, quality=84)
         out, _ = _flatten_ycbcr_and_lsb(
-            out, y_hard=6.0, y_delta=7.0, c_delta=16.0, edge_thresh=16.0, lsb_bits=1, rng=rng, median_size=7
+            out,
+            y_hard=6.0,
+            y_delta=7.0,
+            c_delta=20.0,
+            edge_thresh=18.0,
+            lsb_bits=0,
+            rng=rng,
+            median_size=5,
+            chroma_only=True,
         )
 
     # Rebuild from raw array to guarantee zero residual file metadata
@@ -335,8 +385,8 @@ def reveal_watermark(image: Image.Image, mode: str = "contrast", gain: float = 2
     arr = np.asarray(rgb, dtype=np.int16)
 
     if m == "contrast":
-        bg = _estimate_local_background(rgb)
-        res = (arr - bg).astype(np.float32) * float(gain) + 128.0
+        bg, _ = _estimate_hybrid_background(rgb)
+        res = (arr.astype(np.float32) - bg) * float(gain) + 128.0
         vis = np.clip(res, 0.0, 255.0).astype(np.uint8)
         return Image.fromarray(vis, mode="RGB")
 

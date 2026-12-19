@@ -424,7 +424,7 @@ function makeOffscreen(w, h) {
   return c;
 }
 
-function estimateLocalBackgroundData(srcCanvas, downscale = 6, radius = 2) {
+function estimateHybridBackgroundData(srcCanvas, downscale = 6, radius = 3) {
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   const sw = Math.max(8, Math.floor(w / downscale));
@@ -451,7 +451,7 @@ function estimateLocalBackgroundData(srcCanvas, downscale = 6, radius = 2) {
       const x1 = Math.min(sw - 1, x + radius);
       let n = 0;
       for (let yy = y0; yy <= y1; yy++) {
-        let rowOff = yy * sw;
+        const rowOff = yy * sw;
         for (let xx = x0; xx <= x1; xx++) {
           const p = (rowOff + xx) << 2;
           rs[n] = src[p];
@@ -472,15 +472,66 @@ function estimateLocalBackgroundData(srcCanvas, downscale = 6, radius = 2) {
     }
   }
 
+  // Compute small-scale luminance gradient to distinguish smooth gradients from hard UI panel edges
+  const sy = new Float32Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) {
+    const p = i << 2;
+    sy[i] = 0.299 * dst[p] + 0.587 * dst[p + 1] + 0.114 * dst[p + 2];
+  }
+  const sgImg = new Uint8ClampedArray(sw * sh * 4);
+  for (let y = 0; y < sh; y++) {
+    const row = y * sw;
+    for (let x = 0; x < sw; x++) {
+      const cur = sy[row + x];
+      let g = 0;
+      if (x + 1 < sw) g = Math.max(g, Math.abs(cur - sy[row + x + 1]));
+      if (x > 0) g = Math.max(g, Math.abs(cur - sy[row + x - 1]));
+      if (y + 1 < sh) g = Math.max(g, Math.abs(cur - sy[row + sw + x]));
+      if (y > 0) g = Math.max(g, Math.abs(cur - sy[row - sw + x]));
+      const p = (row + x) << 2;
+      const gv = Math.min(255, Math.round(g));
+      sgImg[p] = gv;
+      sgImg[p + 1] = gv;
+      sgImg[p + 2] = gv;
+      sgImg[p + 3] = 255;
+    }
+  }
+
   sctx.putImageData(new ImageData(dst, sw, sh), 0, 0);
-  const up = makeOffscreen(w, h);
-  const uctx = up.getContext("2d");
-  uctx.imageSmoothingEnabled = false;
-  uctx.drawImage(small, 0, 0, w, h);
-  return uctx.getImageData(0, 0, w, h).data;
+  const upNear = makeOffscreen(w, h);
+  const nctx = upNear.getContext("2d");
+  nctx.imageSmoothingEnabled = false;
+  nctx.drawImage(small, 0, 0, w, h);
+  const bgNear = nctx.getImageData(0, 0, w, h).data;
+
+  const upLin = makeOffscreen(w, h);
+  const lctx = upLin.getContext("2d");
+  lctx.imageSmoothingEnabled = true;
+  lctx.imageSmoothingQuality = "medium";
+  lctx.drawImage(small, 0, 0, w, h);
+  const bgLin = lctx.getImageData(0, 0, w, h).data;
+
+  const sgSmall = makeOffscreen(sw, sh);
+  sgSmall.getContext("2d").putImageData(new ImageData(sgImg, sw, sh), 0, 0);
+  const sgUpC = makeOffscreen(w, h);
+  const gctx = sgUpC.getContext("2d");
+  gctx.imageSmoothingEnabled = false;
+  gctx.drawImage(sgSmall, 0, 0, w, h);
+  const sgUp = gctx.getImageData(0, 0, w, h).data;
+
+  return { bgNear, bgLin, sgUp };
 }
 
-function flattenLowOpacityAndLsbCanvas(srcCanvas, yHard, yDelta, cDelta, edgeThresh, lsbBits, medianRadius = 3) {
+function flattenLowOpacityAndLsbCanvas(
+  srcCanvas,
+  yHard,
+  yDelta,
+  cDelta,
+  edgeThresh,
+  lsbBits,
+  medianRadius = 3,
+  chromaOnly = false,
+) {
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   const out = makeOffscreen(w, h);
@@ -488,7 +539,7 @@ function flattenLowOpacityAndLsbCanvas(srcCanvas, yHard, yDelta, cDelta, edgeThr
   ctx.drawImage(srcCanvas, 0, 0);
   const imgData = ctx.getImageData(0, 0, w, h);
   const px = imgData.data;
-  const bg = estimateLocalBackgroundData(srcCanvas, 6, medianRadius);
+  const { bgNear, bgLin, sgUp } = estimateHybridBackgroundData(srcCanvas, 6, medianRadius);
 
   const lsbMask = ~((1 << lsbBits) - 1) & 0xff;
   const lsbSpan = 1 << lsbBits;
@@ -502,16 +553,27 @@ function flattenLowOpacityAndLsbCanvas(srcCanvas, yHard, yDelta, cDelta, edgeThr
       const g = px[idx + 1];
       const b = px[idx + 2];
 
-      const dr = r - bg[idx];
-      const dg = g - bg[idx + 1];
-      const db = b - bg[idx + 2];
+      const sg = sgUp[idx];
+      const hardJump = sg > 14;
+      const bgSrc = hardJump ? bgNear : bgLin;
+      const br = bgSrc[idx];
+      const bgG = bgSrc[idx + 1];
+      const bb = bgSrc[idx + 2];
+
+      const dr = r - br;
+      const dg = g - bgG;
+      const db = b - bb;
       const dy = Math.abs(0.299 * dr + 0.587 * dg + 0.114 * db);
       const dcb = Math.abs(-0.168736 * dr - 0.331264 * dg + 0.5 * db);
       const dcr = Math.abs(0.5 * dr - 0.418688 * dg - 0.081312 * db);
       const dc = dcb > dcr ? dcb : dcr;
 
+      const texScale = hardJump ? 1.0 : Math.max(0.2, Math.min(1.0, 1.0 - Math.max(sg - 2.5, 0) / 4.0));
+      const effYHard = yHard * texScale;
+      const effYDelta = yDelta * texScale;
+
       let grad = 0;
-      if (dc <= cDelta && dy > yHard && dy <= yDelta) {
+      if (dc <= cDelta && dy > effYHard && dy <= effYDelta) {
         const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
         if (x + 1 < w) {
           const rx = idx + 4;
@@ -531,10 +593,31 @@ function flattenLowOpacityAndLsbCanvas(srcCanvas, yHard, yDelta, cDelta, edgeThr
         }
       }
 
-      if (dc <= cDelta && (dy <= yHard || (dy <= yDelta && grad < edgeThresh))) {
-        outPx[idx] = bg[idx] & 0xfe;
-        outPx[idx + 1] = bg[idx + 1] & 0xfe;
-        outPx[idx + 2] = bg[idx + 2] & 0xfe;
+      const isFlat = dc <= cDelta && (dy <= effYHard || (dy <= effYDelta && grad < edgeThresh));
+      if (chromaOnly) {
+        if (isFlat && (sg <= 2 || hardJump)) {
+          const y0 = 0.299 * r + 0.587 * g + 0.114 * b;
+          const bgCb = -0.168736 * br - 0.331264 * bgG + 0.5 * bb;
+          const bgCr = 0.5 * br - 0.418688 * bgG - 0.081312 * bb;
+          outPx[idx] = Math.round(y0 + 1.402 * bgCr);
+          outPx[idx + 1] = Math.round(y0 - 0.344136 * bgCb - 0.714136 * bgCr);
+          outPx[idx + 2] = Math.round(y0 + 1.772 * bgCb);
+        } else {
+          outPx[idx] = r;
+          outPx[idx + 1] = g;
+          outPx[idx + 2] = b;
+        }
+      } else if (isFlat) {
+        if (sg > 0 && !hardJump) {
+          // Sub-pixel dither on smooth gradients prevents 8-bit banding and keeps natural LSB parity
+          outPx[idx] = Math.round(br + (Math.random() - 0.5));
+          outPx[idx + 1] = Math.round(bgG + (Math.random() - 0.5));
+          outPx[idx + 2] = Math.round(bb + (Math.random() - 0.5));
+        } else {
+          outPx[idx] = br;
+          outPx[idx + 1] = bgG;
+          outPx[idx + 2] = bb;
+        }
       } else if (lsbBits > 0) {
         outPx[idx] = (r & lsbMask) | ((Math.random() * lsbSpan) | 0);
         outPx[idx + 1] = (g & lsbMask) | ((Math.random() * lsbSpan) | 0);
@@ -552,39 +635,46 @@ function flattenLowOpacityAndLsbCanvas(srcCanvas, yHard, yDelta, cDelta, edgeThr
   return out;
 }
 
-function applyDualScaleIlluminationCanvas(srcCanvas, amp) {
-  if (amp <= 0) return srcCanvas;
+function applySmoothDaylightDriftCanvas(srcCanvas, rampAmp, broadAmp) {
+  if (rampAmp <= 0 && broadAmp <= 0) return srcCanvas;
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   if (w < 32 || h < 32) return srcCanvas;
   const src = srcCanvas.getContext("2d").getImageData(0, 0, w, h).data;
   const dst = new Uint8ClampedArray(src.length);
 
-  const w1 = 620 + Math.random() * 340;
-  const h1 = 520 + Math.random() * 340;
-  const w2 = 180 + Math.random() * 80;
-  const h2 = 180 + Math.random() * 80;
+  const theta = Math.random() * Math.PI * 2;
+  const cosT = Math.cos(theta);
+  const sinT = Math.sin(theta);
+
+  const wx = Math.max(420, w * 0.55) + Math.random() * (Math.max(680, w * 0.95) - Math.max(420, w * 0.55));
+  const hy = Math.max(360, h * 0.55) + Math.random() * (Math.max(600, h * 0.95) - Math.max(360, h * 0.55));
   const p0 = Math.random() * Math.PI * 2;
   const p1 = Math.random() * Math.PI * 2;
   const p2 = Math.random() * Math.PI * 2;
-  const p3 = Math.random() * Math.PI * 2;
-  const kx1 = (2 * Math.PI) / w1;
-  const ky1 = (2 * Math.PI) / h1;
-  const kx2 = (2 * Math.PI) / w2;
-  const ky2 = (2 * Math.PI) / h2;
+  const kx = (2 * Math.PI) / wx;
+  const ky = (2 * Math.PI) / hy;
+  const kx2 = (2 * Math.PI) / (wx * 0.72);
+  const ky2 = (2 * Math.PI) / (hy * 0.72);
+  const invW = w > 1 ? 2 / (w - 1) : 0;
+  const invH = h > 1 ? 2 / (h - 1) : 0;
 
   for (let y = 0; y < h; y++) {
-    const cy1 = Math.cos(ky1 * y + p1);
+    const yn = y * invH - 1;
+    const cy1 = Math.cos(ky * y + p1);
     const y2 = ky2 * y;
     const rowOff = y * w;
     for (let x = 0; x < w; x++) {
-      const macro = Math.sin(kx1 * x + p0) * cy1;
-      const x2 = kx2 * x;
-      const meso = (Math.sin(x2 + y2 + p2) + 0.5 * Math.cos(x2 - y2 + p3)) / 1.5;
+      const xn = x * invW - 1;
+      const ramp = rampAmp > 0 ? (rampAmp * (xn * cosT + yn * sinT)) / 1.15 : 0;
+      const broad =
+        broadAmp > 0
+          ? broadAmp * (0.6 * Math.sin(kx * x + p0) * cy1 + 0.4 * Math.cos(kx2 * x + y2 + p2))
+          : 0;
       const i = (rowOff + x) << 2;
       const yVal = 0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2];
-      const taper = Math.max(0, Math.min(1, Math.min(yVal / 18, (255 - yVal) / 14)));
-      const d = Math.round(amp * (0.45 * macro + 0.45 * meso) * taper);
+      const taper = Math.max(0, Math.min(1, Math.min(yVal / 10, (255 - yVal) / 14)));
+      const d = Math.round((ramp + broad) * taper);
       dst[i] = src[i] + d;
       dst[i + 1] = src[i + 1] + d;
       dst[i + 2] = src[i + 2] + d;
@@ -596,7 +686,8 @@ function applyDualScaleIlluminationCanvas(srcCanvas, amp) {
   return out;
 }
 
-function applyLightUnsharpCanvas(srcCanvas, amount = 0.55, threshold = 8) {
+function applyLightUnsharpCanvas(srcCanvas, amount = 0.35, threshold = 8) {
+  if (amount <= 0) return srcCanvas;
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   if (w < 8 || h < 8) return srcCanvas;
@@ -622,106 +713,41 @@ function applyLightUnsharpCanvas(srcCanvas, amount = 0.55, threshold = 8) {
   return out;
 }
 
-function combinedCropScaleWarpCanvas(srcCanvas, cropLo, cropHi, scaleLo, scaleHi, warpAmp, preserveSize = false) {
+function desyncCropAndScaleCanvas(srcCanvas, cropLo, cropHi, scaleLo, scaleHi, maxAspectDelta = 0.002, unsharpAmt = 0) {
   const w = srcCanvas.width;
   const h = srcCanvas.height;
-  if (w < 32 || h < 32) return srcCanvas;
-  const src = srcCanvas.getContext("2d").getImageData(0, 0, w, h).data;
-
   let cl = 0, ct = 0, cr = 0, cb = 0;
-  let nw = w, nh = h;
-  if (!preserveSize) {
-    if (w > cropHi * 4 + 64 && h > cropHi * 4 + 64) {
-      const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-      cl = randInt(cropLo, cropHi);
-      ct = randInt(cropLo, cropHi);
-      cr = randInt(cropLo, cropHi);
-      cb = randInt(cropLo, cropHi);
-    }
-    const cw = w - cl - cr;
-    const ch = h - ct - cb;
-    const sx = scaleLo + Math.random() * (scaleHi - scaleLo);
-    let sy = scaleLo + Math.random() * (scaleHi - scaleLo);
-    if (Math.abs(sx - sy) < 0.006) sy = sx > scaleLo + 0.008 ? sx - 0.007 : sx + 0.007;
-    nw = Math.max(32, Math.round(cw * sx));
-    nh = Math.max(32, Math.round(ch * sy));
-  }
-
-  const cw = w - cl - cr;
-  const ch = h - ct - cb;
-  const dst = new Uint8ClampedArray(nw * nh * 4);
-  const pxPer = 220 + Math.random() * 120;
-  const pyPer = 220 + Math.random() * 120;
-  const p1 = Math.random() * Math.PI * 2;
-  const p2 = Math.random() * Math.PI * 2;
-  const p3 = Math.random() * Math.PI * 2;
-  const p4 = Math.random() * Math.PI * 2;
-  const twoPiX = (2 * Math.PI) / pxPer;
-  const twoPiY = (2 * Math.PI) / pyPer;
-  const xStep = nw > 1 ? (cw - 1) / (nw - 1) : 0;
-  const yStep = nh > 1 ? (ch - 1) / (nh - 1) : 0;
-
-  for (let y = 0; y < nh; y++) {
-    const baseY = ct + y * yStep;
-    const sy1 = warpAmp > 0 ? Math.sin(twoPiY * baseY + p1) : 0;
-    const cy4 = warpAmp > 0 ? Math.cos(twoPiY * baseY + p4) : 0;
-    const rowOff = y * nw;
-    for (let x = 0; x < nw; x++) {
-      const baseX = cl + x * xStep;
-      let sx = baseX;
-      let sy = baseY;
-      if (warpAmp > 0) {
-        sx = Math.max(0, Math.min(w - 1, baseX + warpAmp * (0.75 * sy1 + 0.25 * Math.cos(twoPiX * baseX + p2))));
-        sy = Math.max(0, Math.min(h - 1, baseY + warpAmp * (0.75 * Math.sin(twoPiX * baseX + p3) + 0.25 * cy4)));
-      }
-      const x0 = sx | 0;
-      const y0 = sy | 0;
-      const x1 = x0 + 1 < w ? x0 + 1 : x0;
-      const y1 = y0 + 1 < h ? y0 + 1 : y0;
-      const wx = sx - x0;
-      const wy = sy - y0;
-      const i00 = (y0 * w + x0) << 2;
-      const i10 = (y0 * w + x1) << 2;
-      const i01 = (y1 * w + x0) << 2;
-      const i11 = (y1 * w + x1) << 2;
-      const di = (rowOff + x) << 2;
-      for (let c = 0; c < 3; c++) {
-        const top = src[i00 + c] * (1 - wx) + src[i10 + c] * wx;
-        const bot = src[i01 + c] * (1 - wx) + src[i11 + c] * wx;
-        dst[di + c] = Math.round(top * (1 - wy) + bot * wy);
-      }
-      dst[di + 3] = 255;
-    }
-  }
-  const out = makeOffscreen(nw, nh);
-  out.getContext("2d").putImageData(new ImageData(dst, nw, nh), 0, 0);
-  return applyLightUnsharpCanvas(out, 0.55, 8);
-}
-
-function desyncCropAndScaleCanvas(srcCanvas, cropLo, cropHi, scaleLo, scaleHi) {
-  let w = srcCanvas.width;
-  let h = srcCanvas.height;
-  let cl = 0, ct = 0, cr = 0, cb = 0;
-  if (w > cropHi * 4 + 64 && h > cropHi * 4 + 64) {
+  if (cropHi > 0 && w > cropHi * 4 + 64 && h > cropHi * 4 + 64) {
     const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-    cl = randInt(cropLo, cropHi);
     ct = randInt(cropLo, cropHi);
-    cr = randInt(cropLo, cropHi);
     cb = randInt(cropLo, cropHi);
+    const ar = w / h;
+    const targetH = Math.round((ct + cb) * ar);
+    const minH = Math.max(2 * cropLo, Math.min(targetH, 2 * cropHi + 4));
+    const maxH = Math.max(minH, Math.min(Math.round(cropHi * 2 * Math.max(1, ar)), Math.floor(w / 20)));
+    const totH = Math.max(minH, Math.min(targetH, maxH));
+    const clLo = Math.max(cropLo, totH - Math.max(cropHi, totH - cropLo));
+    const clHi = Math.max(clLo, Math.min(totH - cropLo, Math.max(cropHi, totH - cropLo)));
+    cl = randInt(clLo, clHi);
+    cr = Math.max(cropLo, totH - cl);
+    if (cl === cr && cr + 1 < w - cl - 32) cr += 1;
   }
   const cw = w - cl - cr;
   const ch = h - ct - cb;
-  const sx = scaleLo + Math.random() * (scaleHi - scaleLo);
-  let sy = scaleLo + Math.random() * (scaleHi - scaleLo);
-  if (Math.abs(sx - sy) < 0.005) sy = sx > scaleLo + 0.007 ? sx - 0.006 : sx + 0.006;
-  const nw = Math.max(32, Math.round(cw * sx));
-  const nh = Math.max(32, Math.round(ch * sy));
+  const s = scaleLo + Math.random() * (scaleHi - scaleLo);
+  let ds = 0;
+  if (maxAspectDelta > 0) {
+    const sign = Math.random() > 0.5 ? 1 : -1;
+    ds = (maxAspectDelta * 0.4 + Math.random() * maxAspectDelta * 0.6) * sign;
+  }
+  const nw = Math.max(32, Math.round(cw * s));
+  const nh = Math.max(32, Math.round(ch * s * (1 + ds)));
   const out = makeOffscreen(nw, nh);
   const ctx = out.getContext("2d");
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(srcCanvas, cl, ct, cw, ch, 0, 0, nw, nh);
-  return out;
+  return unsharpAmt > 0 ? applyLightUnsharpCanvas(out, unsharpAmt, 8) : out;
 }
 
 async function jpegChromaRoundtripCanvas(srcCanvas, quality) {
@@ -746,21 +772,21 @@ async function jpegChromaRoundtripCanvas(srcCanvas, quality) {
 async function applyWatermarkStripPipeline(srcCanvas, level, preserveSize = false) {
   if (level === "none") return srcCanvas;
   if (level === "light") {
-    return flattenLowOpacityAndLsbCanvas(srcCanvas, 5, 6, 14, 18, 1, 3);
+    return flattenLowOpacityAndLsbCanvas(srcCanvas, 5, 6, 14, 18, 1, 3, false);
   }
   if (level === "medium") {
-    let cur = flattenLowOpacityAndLsbCanvas(srcCanvas, 6, 8, 18, 20, 2, 3);
-    cur = applyDualScaleIlluminationCanvas(cur, 5.5);
-    if (!preserveSize) cur = desyncCropAndScaleCanvas(cur, 2, 6, 0.974, 0.992);
+    let cur = flattenLowOpacityAndLsbCanvas(srcCanvas, 6, 8, 18, 20, 2, 3, false);
+    cur = applySmoothDaylightDriftCanvas(cur, 4.8, 3.0);
+    if (!preserveSize) cur = desyncCropAndScaleCanvas(cur, 2, 5, 0.978, 0.990, 0.002, 0.25);
     cur = await jpegChromaRoundtripCanvas(cur, 0.88);
-    return flattenLowOpacityAndLsbCanvas(cur, 5, 6, 14, 16, 1, 3);
+    return flattenLowOpacityAndLsbCanvas(cur, 5, 6, 16, 18, 0, 3, true);
   }
-  // strong
-  let cur = flattenLowOpacityAndLsbCanvas(srcCanvas, 7, 9, 22, 20, 2, 3);
-  cur = applyDualScaleIlluminationCanvas(cur, 9.0);
-  cur = combinedCropScaleWarpCanvas(cur, 4, 8, 0.950, 0.982, 1.8, preserveSize);
+  // strong (zero wavy line distortion, aspect-locked)
+  let cur = flattenLowOpacityAndLsbCanvas(srcCanvas, 7, 9, 22, 20, 2, 3, false);
+  cur = applySmoothDaylightDriftCanvas(cur, 6.0, 3.8);
+  if (!preserveSize) cur = desyncCropAndScaleCanvas(cur, 3, 7, 0.970, 0.986, 0.0022, 0.35);
   cur = await jpegChromaRoundtripCanvas(cur, 0.84);
-  return flattenLowOpacityAndLsbCanvas(cur, 6, 7, 16, 16, 1, 3);
+  return flattenLowOpacityAndLsbCanvas(cur, 6, 7, 20, 18, 0, 3, true);
 }
 
 function buildRevealCanvas(srcCanvas, mode) {
@@ -777,8 +803,9 @@ function buildRevealCanvas(srcCanvas, mode) {
       dst[i + 3] = 255;
     }
   } else {
-    const bg = estimateLocalBackgroundData(srcCanvas);
+    const { bgNear, bgLin, sgUp } = estimateHybridBackgroundData(srcCanvas, 6, 3);
     for (let i = 0; i < px.length; i += 4) {
+      const bg = sgUp[i] > 14 ? bgNear : bgLin;
       dst[i] = Math.max(0, Math.min(255, Math.round(128 + (px[i] - bg[i]) * 24)));
       dst[i + 1] = Math.max(0, Math.min(255, Math.round(128 + (px[i + 1] - bg[i + 1]) * 24)));
       dst[i + 2] = Math.max(0, Math.min(255, Math.round(128 + (px[i + 2] - bg[i + 2]) * 24)));

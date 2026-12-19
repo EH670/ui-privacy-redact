@@ -113,8 +113,10 @@ def main(argv: list[str] | None = None) -> None:
     records = []
     for src in inputs:
         img = Image.open(src).convert("RGB")
+        # Pre-denoise at 1:1 resolution when watermark stripping is enabled so heavy carrier ripples never hurt recall
+        detect_img = strip_watermark(img, level="light")[0] if args.strip_watermark != "none" else img
         dets, ms = detector.detect(
-            img,
+            detect_img,
             conf_thresh=args.conf,
             categories=cats,
             merge_strips=not args.no_merge_strips,

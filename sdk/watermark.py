@@ -72,10 +72,11 @@ def _flatten_low_opacity_and_lsb(
     edge_thresh: int,
     lsb_bits: int,
     rng: np.random.Generator,
+    median_size: int = 5,
 ) -> tuple[Image.Image, float]:
     """Snap low-delta flat-surface perturbations to local background and scramble LSBs elsewhere."""
     arr = np.asarray(image.convert("RGB"), dtype=np.int16)
-    bg = _estimate_local_background(image)
+    bg = _estimate_local_background(image, median_size=median_size)
     diff = np.max(np.abs(arr - bg), axis=2)
     grad = _edge_gradient_map(arr)
 
@@ -204,14 +205,14 @@ def strip_watermark(
         out, flat_ratio = _flatten_low_opacity_and_lsb(clean_rgb, delta=8, edge_thresh=20, lsb_bits=2, rng=rng)
         out = _desync_crop_and_scale(out, crop_range=(2, 6), scale_range=(0.976, 0.992), rng=rng)
         out = _jpeg_chroma_roundtrip(out, quality=88)
-        # Re-snap mild JPEG flat ringing without disturbing text edges
-        out, _ = _flatten_low_opacity_and_lsb(out, delta=4, edge_thresh=16, lsb_bits=1, rng=rng)
+        # Re-snap JPEG 4:2:0 flat chroma blocks with a wider median window so reveal stays clean
+        out, _ = _flatten_low_opacity_and_lsb(out, delta=6, edge_thresh=16, lsb_bits=1, rng=rng, median_size=7)
     else:  # strong
         out, flat_ratio = _flatten_low_opacity_and_lsb(clean_rgb, delta=11, edge_thresh=22, lsb_bits=2, rng=rng)
         out = _apply_micro_wave_warp(out, amp_px=1.35, rng=rng)
         out = _desync_crop_and_scale(out, crop_range=(4, 8), scale_range=(0.962, 0.986), rng=rng)
         out = _jpeg_chroma_roundtrip(out, quality=82)
-        out, _ = _flatten_low_opacity_and_lsb(out, delta=5, edge_thresh=16, lsb_bits=1, rng=rng)
+        out, _ = _flatten_low_opacity_and_lsb(out, delta=7, edge_thresh=16, lsb_bits=1, rng=rng, median_size=7)
 
     # Rebuild from raw array to guarantee zero residual file metadata
     final = Image.fromarray(np.asarray(out, dtype=np.uint8), mode="RGB")

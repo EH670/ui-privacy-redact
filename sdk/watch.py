@@ -229,14 +229,15 @@ class ClipboardWatcher:
         self._remember_hash(fp)
         self.stats["checked"] += 1
 
+        wm_enabled = self.config.strip_watermark != "none"
+        detect_img = strip_watermark(img, level="light")[0] if wm_enabled else img
         dets, ms = self.detector.detect(
-            img,
+            detect_img,
             conf_thresh=self.config.conf_thresh,
             categories=self.config.categories,
             merge_strips=self.config.merge_strips,
         )
 
-        wm_enabled = self.config.strip_watermark != "none"
         if not dets and not wm_enabled:
             self.stats["clean"] += 1
             return WatchEvent(status="clean", image_size=(w, h), inference_ms=ms)

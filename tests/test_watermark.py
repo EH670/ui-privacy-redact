@@ -163,6 +163,102 @@ class TestWatermarkStripAndReveal(unittest.TestCase):
         self.assertEqual(cb.read_image().size, base.size)
         self.assertIsNone(watcher.step())
 
+    def test_blue_chroma_channel_stealth_watermark_is_erased_at_light(self) -> None:
+        base, text_mask = _make_ui_canvas(480, 320)
+        overlay = Image.new("L", base.size, 0)
+        odraw = ImageDraw.Draw(overlay)
+        for y in range(16, 300, 48):
+            for x in range(16, 440, 140):
+                odraw.text((x, y), "UID:89757", fill=255)
+        wm_mask = (np.asarray(overlay) > 128) & (~text_mask)
+        arr = np.asarray(base, dtype=np.int16).copy()
+        # High-amplitude pure blue-channel shift (-16 B: invisible faint yellow text)
+        arr[wm_mask, 2] = np.clip(arr[wm_mask, 2] - 16, 0, 255)
+        marked = Image.fromarray(arr.astype(np.uint8), mode="RGB")
+
+        before_e = float(np.mean(np.abs(np.asarray(reveal_watermark(marked, "contrast"), dtype=np.float32)[wm_mask, 2] - 128.0)))
+        cleaned, _ = strip_watermark(marked, level="light", seed=17)
+        after_e = float(np.mean(np.abs(np.asarray(reveal_watermark(cleaned, "contrast"), dtype=np.float32)[wm_mask, 2] - 128.0)))
+        self.assertGreater(before_e, 80.0)
+        self.assertLess(after_e, before_e * 0.05)
+
+    def test_colored_ui_controls_are_preserved(self) -> None:
+        w, h = 400, 240
+        img = Image.new("RGB", (w, h), (255, 255, 255))
+        d = ImageDraw.Draw(img)
+        d.rectangle([20, 20, 140, 60], fill=(37, 99, 235))    # vivid blue button
+        d.rectangle([160, 20, 260, 60], fill=(16, 185, 129))  # green badge
+        d.rectangle([20, 90, 360, 140], fill=(239, 246, 255), outline=(191, 219, 254))  # soft pastel info box
+
+        cleaned, _ = strip_watermark(img, level="light", seed=5)
+        a0 = np.asarray(img, dtype=np.float32)
+        a1 = np.asarray(cleaned, dtype=np.float32)
+        # Interior of button, badge, and pastel box must remain virtually untouched
+        self.assertLess(float(np.mean(np.abs(a1[25:55, 25:135] - a0[25:55, 25:135]))), 2.0)
+        self.assertLess(float(np.mean(np.abs(a1[25:55, 165:255] - a0[25:55, 165:255]))), 2.0)
+        self.assertLess(float(np.mean(np.abs(a1[96:134, 26:354] - a0[96:134, 26:354]))), 2.0)
+
+    def test_dwt_dct_svd_qim_blind_watermark_neutralized_even_after_resync(self) -> None:
+        # Lightweight 32-bit Haar DWT + 4x4 DCT + SVD QIM blind watermark (blind_watermark family)
+        import math
+
+        k = np.arange(4)[:, None]
+        idx = np.arange(4)[None, :]
+        d4 = np.cos(np.pi * (2 * idx + 1) * k / 8.0).astype(np.float32)
+        d4[0, :] *= math.sqrt(0.25)
+        d4[1:, :] *= math.sqrt(0.5)
+
+        def dwt(x: np.ndarray):
+            hh, ww = x.shape[0] & ~1, x.shape[1] & ~1
+            x = x[:hh, :ww]
+            a, b, c, dd = x[0::2, 0::2], x[0::2, 1::2], x[1::2, 0::2], x[1::2, 1::2]
+            return 0.5 * (a + b + c + dd), 0.5 * (a - b + c - dd), 0.5 * (a + b - c - dd), 0.5 * (a - b - c + dd)
+
+        def idwt(ll, lh, hl, hh_b):
+            out = np.empty((ll.shape[0] * 2, ll.shape[1] * 2), dtype=np.float32)
+            out[0::2, 0::2] = 0.5 * (ll + lh + hl + hh_b)
+            out[0::2, 1::2] = 0.5 * (ll - lh + hl - hh_b)
+            out[1::2, 0::2] = 0.5 * (ll + lh - hl - hh_b)
+            out[1::2, 1::2] = 0.5 * (ll - lh - hl + hh_b)
+            return out
+
+        base, _ = _make_ui_canvas(384, 256)
+        bits = np.random.default_rng(2026).integers(0, 2, size=32, dtype=np.uint8)
+        d_step = 36.0
+        arr = np.asarray(base, dtype=np.float32).copy()
+        y_ch = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+        ll, lh, hl, hh_b = dwt(y_ch)
+        bh, bw = ll.shape[0] // 4, ll.shape[1] // 4
+        n = 0
+        for r in range(bh):
+            for c in range(bw):
+                u, s, vt = np.linalg.svd(d4 @ ll[r * 4 : (r + 1) * 4, c * 4 : (c + 1) * 4] @ d4.T, full_matrices=False)
+                s[0] = (math.floor(s[0] / d_step) + 0.25 + 0.5 * int(bits[n % len(bits)])) * d_step
+                ll[r * 4 : (r + 1) * 4, c * 4 : (c + 1) * 4] = d4.T @ ((u * s) @ vt) @ d4
+                n += 1
+        delta = idwt(ll, lh, hl, hh_b) - y_ch
+        marked = Image.fromarray(np.clip(np.rint(arr + delta[..., None]), 0, 255).astype(np.uint8), mode="RGB")
+
+        def decode_acc(im: Image.Image) -> float:
+            a = np.asarray(im.convert("RGB"), dtype=np.float32)
+            yy = 0.299 * a[:, :, 0] + 0.587 * a[:, :, 1] + 0.114 * a[:, :, 2]
+            ll_d, _, _, _ = dwt(yy)
+            votes = np.zeros(len(bits))
+            counts = np.zeros(len(bits))
+            ni = 0
+            for r in range(ll_d.shape[0] // 4):
+                for c in range(ll_d.shape[1] // 4):
+                    sv = np.linalg.svd(d4 @ ll_d[r * 4 : (r + 1) * 4, c * 4 : (c + 1) * 4] @ d4.T, compute_uv=False)
+                    votes[ni % len(bits)] += 1.0 if (sv[0] % d_step) >= (d_step * 0.5) else 0.0
+                    counts[ni % len(bits)] += 1
+                    ni += 1
+            return float(np.mean((votes / np.maximum(1, counts) >= 0.5).astype(np.uint8) == bits))
+
+        self.assertEqual(decode_acc(marked), 1.0)
+        cleaned, _ = strip_watermark(marked, level="strong", seed=11)
+        resynced = cleaned.resize(base.size, Image.Resampling.BICUBIC)
+        self.assertLessEqual(abs(decode_acc(resynced) - 0.5), 0.1875)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -68,6 +68,11 @@ ui-privacy-redact \
 # Clipboard auto-redaction watcher (Windows native / macOS):
 # Capture with Win+Shift+S / PrtSc -> auto-redact in ~55 ms -> Ctrl+V directly
 ui-privacy-redact watch --mode blur --beep
+
+# Optional: also strip hidden/blind watermarks (light | medium | strong) or inspect via reveal mode
+ui-privacy-redact --input shot.png --out clean.png --strip-watermark medium
+ui-privacy-redact --input shot.png --out revealed.png --reveal-watermark contrast
+ui-privacy-redact watch --mode blur --strip-watermark light --beep
 ```
 
 Clipboard watcher highlights:
@@ -105,6 +110,7 @@ Features:
 - One-click built-in synthetic sample screenshots, drag-and-drop, or `Ctrl+V` clipboard paste
 - Instant `<1 ms` confidence threshold filtering and per-category toggles (`chat_sidebar`, `contact_list`, `project_tree`, `browser_tabs`)
 - **Click any box** to toggle redaction on/off, **drag anywhere** on the image to add a manual mask, then **Copy PNG** to clipboard or **Download PNG**
+- Optional **Hidden Watermark Defense** (`Light` / `Medium` / `Strong` strip levels) and **Reveal View** (`Contrast` / `Bitplane`) to verify invisible watermarks disappear locally
 - Load any custom exported `.onnx` weight file from disk (or pass `?model=./ui_privacy_v5_s.onnx`)
 
 ### 5. Synthetic Data, Red-Team Benchmark & Tests

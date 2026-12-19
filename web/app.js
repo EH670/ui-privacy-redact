@@ -28,6 +28,11 @@ const state = {
   strength: 16,
   confThresh: 0.5,
   showBoxes: true,
+  wmLevel: "none",
+  wmReveal: "off",
+  wmCacheKey: null,
+  wmCacheCanvas: null,
+  renderSeq: 0,
   lastInferMs: null,
   sessionQueue: Promise.resolve(),
   drag: null,
@@ -48,6 +53,8 @@ const els = {
   confRange: document.getElementById("confRange"),
   confVal: document.getElementById("confVal"),
   showBoxes: document.getElementById("showBoxes"),
+  wmLevelSelect: document.getElementById("wmLevelSelect"),
+  wmRevealSelect: document.getElementById("wmRevealSelect"),
   clearManualBtn: document.getElementById("clearManualBtn"),
   detList: document.getElementById("detList"),
   copyBtn: document.getElementById("copyBtn"),
@@ -408,20 +415,277 @@ function getAllVisibleRegions() {
   return [...auto, ...state.manualBoxes];
 }
 
-function render(includeOutlines = state.showBoxes) {
-  if (!state.sourceImage) return;
-  const img = state.sourceImage;
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
-  els.canvas.width = w;
-  els.canvas.height = h;
-  els.canvas.style.display = "block";
-  els.placeholder.style.display = "none";
-  els.dropzone.classList.add("has-image");
+// --- Hidden Watermark Defense (100% local Canvas 2D) ---
 
-  const ctx = els.canvas.getContext("2d");
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
+function makeOffscreen(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function estimateLocalBackgroundData(srcCanvas, downscale = 6, radius = 2) {
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const sw = Math.max(8, Math.floor(w / downscale));
+  const sh = Math.max(8, Math.floor(h / downscale));
+
+  const small = makeOffscreen(sw, sh);
+  const sctx = small.getContext("2d");
+  sctx.imageSmoothingEnabled = false;
+  sctx.drawImage(srcCanvas, 0, 0, sw, sh);
+  const sdata = sctx.getImageData(0, 0, sw, sh);
+  const src = sdata.data;
+  const dst = new Uint8ClampedArray(src.length);
+
+  const winCap = (radius * 2 + 1) * (radius * 2 + 1);
+  const rs = new Uint8Array(winCap);
+  const gs = new Uint8Array(winCap);
+  const bs = new Uint8Array(winCap);
+
+  for (let y = 0; y < sh; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(sh - 1, y + radius);
+    for (let x = 0; x < sw; x++) {
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(sw - 1, x + radius);
+      let n = 0;
+      for (let yy = y0; yy <= y1; yy++) {
+        let rowOff = yy * sw;
+        for (let xx = x0; xx <= x1; xx++) {
+          const p = (rowOff + xx) << 2;
+          rs[n] = src[p];
+          gs[n] = src[p + 1];
+          bs[n] = src[p + 2];
+          n++;
+        }
+      }
+      const rSub = rs.subarray(0, n).sort();
+      const gSub = gs.subarray(0, n).sort();
+      const bSub = bs.subarray(0, n).sort();
+      const mid = n >> 1;
+      const outP = (y * sw + x) << 2;
+      dst[outP] = rSub[mid];
+      dst[outP + 1] = gSub[mid];
+      dst[outP + 2] = bSub[mid];
+      dst[outP + 3] = 255;
+    }
+  }
+
+  sctx.putImageData(new ImageData(dst, sw, sh), 0, 0);
+  const up = makeOffscreen(w, h);
+  const uctx = up.getContext("2d");
+  uctx.imageSmoothingEnabled = false;
+  uctx.drawImage(small, 0, 0, w, h);
+  return uctx.getImageData(0, 0, w, h).data;
+}
+
+function flattenLowOpacityAndLsbCanvas(srcCanvas, delta, edgeThresh, lsbBits) {
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const out = makeOffscreen(w, h);
+  const ctx = out.getContext("2d");
+  ctx.drawImage(srcCanvas, 0, 0);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const px = imgData.data;
+  const bg = estimateLocalBackgroundData(srcCanvas);
+
+  const lsbMask = ~((1 << lsbBits) - 1) & 0xff;
+  const lsbSpan = 1 << lsbBits;
+  const outPx = new Uint8ClampedArray(px.length);
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const idx = (row + x) << 2;
+      const r = px[idx];
+      const g = px[idx + 1];
+      const b = px[idx + 2];
+
+      const diff = Math.max(Math.abs(r - bg[idx]), Math.abs(g - bg[idx + 1]), Math.abs(b - bg[idx + 2]));
+      let grad = 0;
+      if (x + 1 < w) {
+        const rx = idx + 4;
+        grad = Math.max(grad, Math.abs(r - px[rx]), Math.abs(g - px[rx + 1]), Math.abs(b - px[rx + 2]));
+      }
+      if (x > 0) {
+        const lx = idx - 4;
+        grad = Math.max(grad, Math.abs(r - px[lx]), Math.abs(g - px[lx + 1]), Math.abs(b - px[lx + 2]));
+      }
+      if (y + 1 < h) {
+        const dy = idx + (w << 2);
+        grad = Math.max(grad, Math.abs(r - px[dy]), Math.abs(g - px[dy + 1]), Math.abs(b - px[dy + 2]));
+      }
+      if (y > 0) {
+        const uy = idx - (w << 2);
+        grad = Math.max(grad, Math.abs(r - px[uy]), Math.abs(g - px[uy + 1]), Math.abs(b - px[uy + 2]));
+      }
+
+      if (diff <= Math.min(delta, 5) || (diff <= delta && grad < edgeThresh)) {
+        outPx[idx] = bg[idx] & 0xfe;
+        outPx[idx + 1] = bg[idx + 1] & 0xfe;
+        outPx[idx + 2] = bg[idx + 2] & 0xfe;
+      } else if (lsbBits > 0) {
+        outPx[idx] = (r & lsbMask) | ((Math.random() * lsbSpan) | 0);
+        outPx[idx + 1] = (g & lsbMask) | ((Math.random() * lsbSpan) | 0);
+        outPx[idx + 2] = (b & lsbMask) | ((Math.random() * lsbSpan) | 0);
+      } else {
+        outPx[idx] = r;
+        outPx[idx + 1] = g;
+        outPx[idx + 2] = b;
+      }
+      outPx[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(new ImageData(outPx, w, h), 0, 0);
+  return out;
+}
+
+function applyMicroWaveWarpCanvas(srcCanvas, ampPx = 1.35) {
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  if (w < 32 || h < 32) return srcCanvas;
+  const src = srcCanvas.getContext("2d").getImageData(0, 0, w, h).data;
+  const dst = new Uint8ClampedArray(src.length);
+
+  const pxPer = 260 + Math.random() * 160;
+  const pyPer = 260 + Math.random() * 160;
+  const p1 = Math.random() * Math.PI * 2;
+  const p2 = Math.random() * Math.PI * 2;
+  const p3 = Math.random() * Math.PI * 2;
+  const p4 = Math.random() * Math.PI * 2;
+  const twoPiX = (2 * Math.PI) / pxPer;
+  const twoPiY = (2 * Math.PI) / pyPer;
+
+  for (let y = 0; y < h; y++) {
+    const sy1 = Math.sin(twoPiY * y + p1);
+    const cy4 = Math.cos(twoPiY * y + p4);
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const sx = Math.max(0, Math.min(w - 1, x + ampPx * (0.75 * sy1 + 0.25 * Math.cos(twoPiX * x + p2))));
+      const sy = Math.max(0, Math.min(h - 1, y + ampPx * (0.75 * Math.sin(twoPiX * x + p3) + 0.25 * cy4)));
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const x1 = x0 + 1 < w ? x0 + 1 : x0;
+      const y1 = y0 + 1 < h ? y0 + 1 : y0;
+      const wx = sx - x0;
+      const wy = sy - y0;
+      const i00 = (y0 * w + x0) << 2;
+      const i10 = (y0 * w + x1) << 2;
+      const i01 = (y1 * w + x0) << 2;
+      const i11 = (y1 * w + x1) << 2;
+      const di = (rowOff + x) << 2;
+      for (let c = 0; c < 3; c++) {
+        const top = src[i00 + c] * (1 - wx) + src[i10 + c] * wx;
+        const bot = src[i01 + c] * (1 - wx) + src[i11 + c] * wx;
+        dst[di + c] = Math.round(top * (1 - wy) + bot * wy);
+      }
+      dst[di + 3] = 255;
+    }
+  }
+  const out = makeOffscreen(w, h);
+  out.getContext("2d").putImageData(new ImageData(dst, w, h), 0, 0);
+  return out;
+}
+
+function desyncCropAndScaleCanvas(srcCanvas, cropLo, cropHi, scaleLo, scaleHi) {
+  let w = srcCanvas.width;
+  let h = srcCanvas.height;
+  let cl = 0, ct = 0, cr = 0, cb = 0;
+  if (w > cropHi * 4 + 64 && h > cropHi * 4 + 64) {
+    const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    cl = randInt(cropLo, cropHi);
+    ct = randInt(cropLo, cropHi);
+    cr = randInt(cropLo, cropHi);
+    cb = randInt(cropLo, cropHi);
+  }
+  const cw = w - cl - cr;
+  const ch = h - ct - cb;
+  const sx = scaleLo + Math.random() * (scaleHi - scaleLo);
+  let sy = scaleLo + Math.random() * (scaleHi - scaleLo);
+  if (Math.abs(sx - sy) < 0.004) sy = sx > scaleLo + 0.006 ? sx - 0.005 : sx + 0.005;
+  const nw = Math.max(32, Math.round(cw * sx));
+  const nh = Math.max(32, Math.round(ch * sy));
+  const out = makeOffscreen(nw, nh);
+  const ctx = out.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(srcCanvas, cl, ct, cw, ch, 0, 0, nw, nh);
+  return out;
+}
+
+async function jpegChromaRoundtripCanvas(srcCanvas, quality) {
+  const blob = await new Promise((resolve) => srcCanvas.toBlob(resolve, "image/jpeg", quality));
+  if (!blob) return srcCanvas;
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const out = makeOffscreen(srcCanvas.width, srcCanvas.height);
+    out.getContext("2d").drawImage(img, 0, 0);
+    return out;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function applyWatermarkStripPipeline(srcCanvas, level, preserveSize = false) {
+  if (level === "none") return srcCanvas;
+  if (level === "light") {
+    return flattenLowOpacityAndLsbCanvas(srcCanvas, 6, 18, 1);
+  }
+  if (level === "medium") {
+    let cur = flattenLowOpacityAndLsbCanvas(srcCanvas, 8, 20, 2);
+    if (!preserveSize) cur = desyncCropAndScaleCanvas(cur, 2, 6, 0.976, 0.992);
+    cur = await jpegChromaRoundtripCanvas(cur, 0.88);
+    return flattenLowOpacityAndLsbCanvas(cur, 4, 16, 1);
+  }
+  // strong
+  let cur = flattenLowOpacityAndLsbCanvas(srcCanvas, 11, 22, 2);
+  cur = applyMicroWaveWarpCanvas(cur, 1.35);
+  if (!preserveSize) cur = desyncCropAndScaleCanvas(cur, 4, 8, 0.962, 0.986);
+  cur = await jpegChromaRoundtripCanvas(cur, 0.82);
+  return flattenLowOpacityAndLsbCanvas(cur, 5, 16, 1);
+}
+
+function buildRevealCanvas(srcCanvas, mode) {
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const px = srcCanvas.getContext("2d").getImageData(0, 0, w, h).data;
+  const dst = new Uint8ClampedArray(px.length);
+
+  if (mode === "bitplane") {
+    for (let i = 0; i < px.length; i += 4) {
+      dst[i] = (px[i] & 3) * 85;
+      dst[i + 1] = (px[i + 1] & 3) * 85;
+      dst[i + 2] = (px[i + 2] & 3) * 85;
+      dst[i + 3] = 255;
+    }
+  } else {
+    const bg = estimateLocalBackgroundData(srcCanvas);
+    for (let i = 0; i < px.length; i += 4) {
+      dst[i] = Math.max(0, Math.min(255, Math.round(128 + (px[i] - bg[i]) * 24)));
+      dst[i + 1] = Math.max(0, Math.min(255, Math.round(128 + (px[i + 1] - bg[i + 1]) * 24)));
+      dst[i + 2] = Math.max(0, Math.min(255, Math.round(128 + (px[i + 2] - bg[i + 2]) * 24)));
+      dst[i + 3] = 255;
+    }
+  }
+  const out = makeOffscreen(w, h);
+  out.getContext("2d").putImageData(new ImageData(dst, w, h), 0, 0);
+  return out;
+}
+
+function buildRedactedBaseCanvas(baseSource) {
+  const w = baseSource.naturalWidth || baseSource.width;
+  const h = baseSource.naturalHeight || baseSource.height;
+  const off = makeOffscreen(w, h);
+  const ctx = off.getContext("2d");
+  ctx.drawImage(baseSource, 0, 0, w, h);
 
   const visible = getAllVisibleRegions();
   const active = visible.filter((d) => d.enabled);
@@ -440,21 +704,57 @@ function render(includeOutlines = state.showBoxes) {
       const blk = Math.max(6, state.strength);
       const sw = Math.max(1, Math.floor(rw / blk));
       const sh = Math.max(1, Math.floor(rh / blk));
-      const tmp = document.createElement("canvas");
-      tmp.width = sw;
-      tmp.height = sh;
-      tmp.getContext("2d").drawImage(img, x1, y1, rw, rh, 0, 0, sw, sh);
+      const tmp = makeOffscreen(sw, sh);
+      tmp.getContext("2d").drawImage(baseSource, x1, y1, rw, rh, 0, 0, sw, sh);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(tmp, 0, 0, sw, sh, x1, y1, rw, rh);
       ctx.imageSmoothingEnabled = true;
     } else {
       ctx.filter = `blur(${state.strength}px)`;
-      ctx.drawImage(img, 0, 0, w, h);
+      ctx.drawImage(baseSource, 0, 0, w, h);
     }
     ctx.restore();
   }
+  return off;
+}
 
-  if (includeOutlines) {
+function invalidateWatermarkCache() {
+  state.wmCacheKey = null;
+  state.wmCacheCanvas = null;
+}
+
+async function ensurePreviewBaseCanvas() {
+  const img = state.sourceImage;
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (state.wmLevel === "none") return img;
+
+  const key = `${w}x${h}:${state.wmLevel}`;
+  if (state.wmCacheKey === key && state.wmCacheCanvas) return state.wmCacheCanvas;
+
+  const src = makeOffscreen(w, h);
+  src.getContext("2d").drawImage(img, 0, 0, w, h);
+  const cleaned = await applyWatermarkStripPipeline(src, state.wmLevel, true);
+  state.wmCacheKey = key;
+  state.wmCacheCanvas = cleaned;
+  return cleaned;
+}
+
+function paintCanvasFinal(displayCanvas, includeOutlines) {
+  const w = displayCanvas.width;
+  const h = displayCanvas.height;
+  els.canvas.width = w;
+  els.canvas.height = h;
+  els.canvas.style.display = "block";
+  els.placeholder.style.display = "none";
+  els.dropzone.classList.add("has-image");
+
+  const ctx = els.canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(displayCanvas, 0, 0, w, h);
+
+  const visible = getAllVisibleRegions();
+  if (includeOutlines && state.wmReveal === "off") {
     for (const d of visible) {
       const [x1, y1, x2, y2] = d.bbox;
       ctx.save();
@@ -477,7 +777,7 @@ function render(includeOutlines = state.showBoxes) {
   }
 
   // Live rubber-band preview while dragging a manual mask
-  if (includeOutlines && state.drag && state.drag.moved) {
+  if (includeOutlines && state.wmReveal === "off" && state.drag && state.drag.moved) {
     const x1 = Math.min(state.drag.x0, state.drag.x1);
     const y1 = Math.min(state.drag.y0, state.drag.y1);
     const rw = Math.abs(state.drag.x1 - state.drag.x0);
@@ -534,6 +834,33 @@ function render(includeOutlines = state.showBoxes) {
   els.copyBtn.disabled = false;
 }
 
+function render(includeOutlines = state.showBoxes) {
+  if (!state.sourceImage) return;
+  const seq = ++state.renderSeq;
+
+  // Fast synchronous path when watermark stripping & reveal are both off
+  if (state.wmLevel === "none" && state.wmReveal === "off") {
+    const redacted = buildRedactedBaseCanvas(state.sourceImage);
+    paintCanvasFinal(redacted, includeOutlines);
+    return;
+  }
+
+  ensurePreviewBaseCanvas().then((baseSource) => {
+    if (seq !== state.renderSeq || !state.sourceImage) return;
+    let display = buildRedactedBaseCanvas(baseSource);
+    if (state.wmReveal !== "off") {
+      display = buildRevealCanvas(display, state.wmReveal);
+    }
+    paintCanvasFinal(display, includeOutlines);
+  });
+}
+
+async function buildExportCanvas() {
+  const redacted = buildRedactedBaseCanvas(state.sourceImage);
+  if (state.wmLevel === "none") return redacted;
+  return await applyWatermarkStripPipeline(redacted, state.wmLevel, false);
+}
+
 function toggleAutoDetection(d) {
   d.enabled = !d.enabled;
   const key = detKey(d);
@@ -549,6 +876,7 @@ function setSourceImage(img) {
   state.manualBoxes = [];
   state.disabledKeys.clear();
   state.lastInferMs = null;
+  invalidateWatermarkCache();
   if (!state.session) {
     els.perfBar.textContent = "Image loaded. Load a model to auto-detect, or drag on image to add manual masks.";
     render();
@@ -712,24 +1040,34 @@ els.showBoxes.addEventListener("change", (e) => {
   state.showBoxes = e.target.checked;
   render();
 });
+els.wmLevelSelect.addEventListener("change", (e) => {
+  state.wmLevel = e.target.value;
+  invalidateWatermarkCache();
+  render();
+});
+els.wmRevealSelect.addEventListener("change", (e) => {
+  state.wmReveal = e.target.value;
+  render();
+});
 
-els.downloadBtn.addEventListener("click", () => {
-  render(false);
+els.downloadBtn.addEventListener("click", async () => {
+  if (!state.sourceImage) return;
+  const outCanvas = await buildExportCanvas();
   const a = document.createElement("a");
   a.download = "redacted.png";
-  a.href = els.canvas.toDataURL("image/png");
+  a.href = outCanvas.toDataURL("image/png");
   a.click();
-  render(state.showBoxes);
 });
 
 els.copyBtn.addEventListener("click", async () => {
+  if (!state.sourceImage) return;
   if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
     els.perfBar.textContent = "Clipboard image copy requires a secure (HTTPS / localhost) browser context.";
     return;
   }
-  render(false);
   try {
-    const blob = await new Promise((resolve) => els.canvas.toBlob(resolve, "image/png"));
+    const outCanvas = await buildExportCanvas();
+    const blob = await new Promise((resolve) => outCanvas.toBlob(resolve, "image/png"));
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     const prev = els.copyBtn.textContent;
     els.copyBtn.textContent = "Copied!";
@@ -738,8 +1076,6 @@ els.copyBtn.addEventListener("click", async () => {
     }, 1500);
   } catch (err) {
     els.perfBar.textContent = `Copy failed: ${err.message}`;
-  } finally {
-    render(state.showBoxes);
   }
 });
 

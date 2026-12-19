@@ -26,6 +26,7 @@ from .clipboard import (
     play_notify_beep,
 )
 from .detector import Detection, UIPrivacyDetector, redact_image
+from .watermark import VALID_WATERMARK_LEVELS, strip_watermark
 
 DEFAULT_MODEL_NAMES = (
     "ui_privacy_v6_s.onnx",
@@ -56,6 +57,7 @@ class WatchConfig:
     categories: set[str] | None = None
     merge_strips: bool = True
     draw_boxes: bool = False
+    strip_watermark: str = "none"
     poll_interval: float = 0.20
     min_size: int = 120
     redact_existing: bool = False
@@ -67,9 +69,10 @@ class WatchConfig:
 
 @dataclass
 class WatchEvent:
-    status: str  # "redacted" | "clean" | "skipped_small" | "skipped_duplicate" | "error"
+    status: str  # "redacted" | "watermarked" | "clean" | "skipped_small" | "skipped_duplicate" | "error"
     image_size: tuple[int, int] | None = None
     inference_ms: float = 0.0
+    watermark_ms: float = 0.0
     detections: list[Detection] = field(default_factory=list)
     saved_path: Path | None = None
     message: str = ""
@@ -233,21 +236,31 @@ class ClipboardWatcher:
             merge_strips=self.config.merge_strips,
         )
 
-        if not dets:
+        wm_enabled = self.config.strip_watermark != "none"
+        if not dets and not wm_enabled:
             self.stats["clean"] += 1
             return WatchEvent(status="clean", image_size=(w, h), inference_ms=ms)
 
         self._last_original = img.copy()
         self._last_original_hash = fp
 
-        redacted = redact_image(
-            img,
-            dets,
-            mode=self.config.mode,
-            strength=self.config.strength,
-            draw_boxes=self.config.draw_boxes,
-            pad=self.config.pad,
+        redacted = (
+            redact_image(
+                img,
+                dets,
+                mode=self.config.mode,
+                strength=self.config.strength,
+                draw_boxes=self.config.draw_boxes,
+                pad=self.config.pad,
+            )
+            if dets
+            else img.copy()
         )
+        wm_ms = 0.0
+        if wm_enabled:
+            redacted, wm_stats = strip_watermark(redacted, level=self.config.strip_watermark)
+            wm_ms = wm_stats.elapsed_ms
+
         redacted_fp = image_fingerprint(redacted)
         self._remember_hash(redacted_fp)
 
@@ -260,6 +273,7 @@ class ClipboardWatcher:
                 status="error",
                 image_size=(w, h),
                 inference_ms=ms,
+                watermark_ms=wm_ms,
                 detections=dets,
                 message=f"Clipboard write failed: {exc}",
             )
@@ -279,9 +293,10 @@ class ClipboardWatcher:
 
         self.stats["redacted"] += 1
         return WatchEvent(
-            status="redacted",
+            status="redacted" if dets else "watermarked",
             image_size=(w, h),
             inference_ms=ms,
+            watermark_ms=wm_ms,
             detections=dets,
             saved_path=saved_path,
         )
@@ -322,9 +337,14 @@ class ClipboardWatcher:
                     now = datetime.now().strftime("%H:%M:%S")
                     if ev.status == "redacted":
                         cats = ", ".join(f"{d.category}({d.confidence:.2f})" for d in ev.detections)
+                        wm_tag = f" + wm:{self.config.strip_watermark}({ev.watermark_ms:.0f}ms)" if self.config.strip_watermark != "none" else ""
                         extra = f" -> saved {ev.saved_path}" if ev.saved_path else ""
                         w, h = ev.image_size or (0, 0)
-                        log(f"[{now}] REDACTED {w}x{h} in {ev.inference_ms:.1f} ms | {len(ev.detections)} region(s): {cats}{extra}")
+                        log(f"[{now}] REDACTED {w}x{h} in {ev.inference_ms:.1f} ms{wm_tag} | {len(ev.detections)} region(s): {cats}{extra}")
+                    elif ev.status == "watermarked":
+                        extra = f" -> saved {ev.saved_path}" if ev.saved_path else ""
+                        w, h = ev.image_size or (0, 0)
+                        log(f"[{now}] WM_STRIP {w}x{h} in {ev.inference_ms:.1f} + {ev.watermark_ms:.1f} ms ({self.config.strip_watermark}) | 0 regions{extra}")
                     elif ev.status == "clean":
                         w, h = ev.image_size or (0, 0)
                         log(f"[{now}] CLEAN    {w}x{h} in {ev.inference_ms:.1f} ms | no privacy regions (clipboard untouched)")
@@ -366,6 +386,12 @@ def build_watch_parser(prog: str = "ui-privacy-redact watch") -> argparse.Argume
     )
     parser.add_argument("--no-merge-strips", action="store_true", help="Disable horizontal tab strip merging.")
     parser.add_argument("--draw-boxes", action="store_true", help="Overlay colored debug bounding boxes.")
+    parser.add_argument(
+        "--strip-watermark",
+        choices=list(VALID_WATERMARK_LEVELS),
+        default="none",
+        help="Also strip hidden/blind watermarks from every screenshot (none|light|medium|strong).",
+    )
     parser.add_argument("--interval", type=float, default=0.20, help="Clipboard polling interval in seconds (default: 0.20).")
     parser.add_argument("--min-size", type=int, default=120, help="Ignore tiny clipboard images smaller than this in px.")
     parser.add_argument(
@@ -402,6 +428,7 @@ def run_watch_cli(argv: list[str] | None = None, prog: str = "ui-privacy-redact 
         categories=cats,
         merge_strips=not args.no_merge_strips,
         draw_boxes=args.draw_boxes,
+        strip_watermark=args.strip_watermark,
         poll_interval=max(0.05, args.interval),
         min_size=max(1, args.min_size),
         redact_existing=args.redact_existing,
@@ -413,7 +440,8 @@ def run_watch_cli(argv: list[str] | None = None, prog: str = "ui-privacy-redact 
 
     print(
         f"ui-privacy-redact watch | model={model_path.name} (imgsz={detector.imgsz}, "
-        f"providers={detector.providers}) | mode={cfg.mode} conf={cfg.conf_thresh:.2f}"
+        f"providers={detector.providers}) | mode={cfg.mode} conf={cfg.conf_thresh:.2f} "
+        f"wm={cfg.strip_watermark}"
     )
     watcher = ClipboardWatcher(detector=detector, clipboard=clipboard, config=cfg)
     watcher.run_forever()

@@ -180,6 +180,27 @@
       </div>
 
       <div class="group">
+        <label class="title">5. Hidden Watermark Defense</label>
+        <div class="row">
+          <span>Strip level</span>
+          <select id="wmLevelSelect" style="width:152px">
+            <option value="none" selected>Off</option>
+            <option value="light">Light (Flat + LSB)</option>
+            <option value="medium">Medium (Balanced)</option>
+            <option value="strong">Strong (Warp + Chroma)</option>
+          </select>
+        </div>
+        <div class="row">
+          <span>Reveal view</span>
+          <select id="wmRevealSelect" style="width:152px">
+            <option value="off" selected>Off (Normal)</option>
+            <option value="contrast">Contrast (Dark Marks)</option>
+            <option value="bitplane">Bitplane (LSB)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="group">
         <div class="group-head">
           <label class="title">Regions (Click Toggle · Drag Add)</label>
           <button id="clearManualBtn" class="btn ghost" disabled>Clear manual</button>

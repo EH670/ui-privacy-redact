@@ -32,6 +32,11 @@ const state = {
   wmReveal: "off",
   wmCacheKey: null,
   wmCacheCanvas: null,
+  wmRevealCacheCanvas: null,
+  wmWorker: null,
+  wmWorkerDisabled: false,
+  wmWorkerSeq: 0,
+  wmWorkerPending: new Map(),
   renderSeq: 0,
   lastInferMs: null,
   sessionQueue: Promise.resolve(),
@@ -769,7 +774,57 @@ async function jpegChromaRoundtripCanvas(srcCanvas, quality) {
   }
 }
 
-async function applyWatermarkStripPipeline(srcCanvas, level, preserveSize = false) {
+function getWatermarkWorker() {
+  if (state.wmWorkerDisabled || typeof Worker === "undefined") return null;
+  if (state.wmWorker) return state.wmWorker;
+  try {
+    const worker = new Worker("./wm-worker.js");
+    worker.onmessage = (e) => {
+      const { id, ok, buffer, width, height, error } = e.data;
+      const pending = state.wmWorkerPending.get(id);
+      if (!pending) return;
+      state.wmWorkerPending.delete(id);
+      if (ok) pending.resolve({ buffer, width, height });
+      else pending.reject(new Error(error || "Worker watermark failure"));
+    };
+    worker.onerror = (err) => {
+      state.wmWorkerDisabled = true;
+      state.wmWorker = null;
+      for (const [, p] of state.wmWorkerPending) {
+        p.reject(new Error(err?.message || "Worker load failed"));
+      }
+      state.wmWorkerPending.clear();
+    };
+    state.wmWorker = worker;
+    return worker;
+  } catch {
+    state.wmWorkerDisabled = true;
+    return null;
+  }
+}
+
+async function runWatermarkWorkerOp(srcCanvas, payload) {
+  const worker = getWatermarkWorker();
+  if (!worker) return null;
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const imgData = srcCanvas.getContext("2d").getImageData(0, 0, w, h);
+  const buf = imgData.data.buffer;
+  const id = ++state.wmWorkerSeq;
+  try {
+    const res = await new Promise((resolve, reject) => {
+      state.wmWorkerPending.set(id, { resolve, reject });
+      worker.postMessage({ id, buffer: buf, width: w, height: h, ...payload }, [buf]);
+    });
+    const out = makeOffscreen(res.width, res.height);
+    out.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(res.buffer), res.width, res.height), 0, 0);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function applyWatermarkStripPipelineInline(srcCanvas, level, preserveSize = false) {
   if (level === "none") return srcCanvas;
   if (level === "light") {
     return flattenLowOpacityAndLsbCanvas(srcCanvas, 5, 6, 14, 18, 1, 3, false);
@@ -789,7 +844,14 @@ async function applyWatermarkStripPipeline(srcCanvas, level, preserveSize = fals
   return flattenLowOpacityAndLsbCanvas(cur, 6, 7, 20, 18, 0, 3, true);
 }
 
-function buildRevealCanvas(srcCanvas, mode) {
+async function applyWatermarkStripPipeline(srcCanvas, level, preserveSize = false) {
+  if (level === "none") return srcCanvas;
+  const workerOut = await runWatermarkWorkerOp(srcCanvas, { op: "strip", level, preserveSize });
+  if (workerOut) return workerOut;
+  return applyWatermarkStripPipelineInline(srcCanvas, level, preserveSize);
+}
+
+function buildRevealCanvasInline(srcCanvas, mode) {
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   const px = srcCanvas.getContext("2d").getImageData(0, 0, w, h).data;
@@ -815,6 +877,12 @@ function buildRevealCanvas(srcCanvas, mode) {
   const out = makeOffscreen(w, h);
   out.getContext("2d").putImageData(new ImageData(dst, w, h), 0, 0);
   return out;
+}
+
+async function buildRevealCanvas(srcCanvas, mode) {
+  const workerOut = await runWatermarkWorkerOp(srcCanvas, { op: "reveal", mode });
+  if (workerOut) return workerOut;
+  return buildRevealCanvasInline(srcCanvas, mode);
 }
 
 function buildRedactedBaseCanvas(baseSource) {
@@ -858,6 +926,7 @@ function buildRedactedBaseCanvas(baseSource) {
 function invalidateWatermarkCache() {
   state.wmCacheKey = null;
   state.wmCacheCanvas = null;
+  state.wmRevealCacheCanvas = null;
 }
 
 async function ensurePreviewBaseCanvas() {
@@ -871,9 +940,16 @@ async function ensurePreviewBaseCanvas() {
 
   const src = makeOffscreen(w, h);
   src.getContext("2d").drawImage(img, 0, 0, w, h);
+  const t0 = performance.now();
   const cleaned = await applyWatermarkStripPipeline(src, state.wmLevel, true);
+  const wmMs = (performance.now() - t0).toFixed(0);
   state.wmCacheKey = key;
   state.wmCacheCanvas = cleaned;
+  state.wmRevealCacheCanvas = null;
+  if (els.perfBar && state.sourceImage === img) {
+    const modeTag = state.wmWorker && !state.wmWorkerDisabled ? "Worker" : "Main";
+    els.perfBar.textContent = `Watermark strip (${state.wmLevel}, ${modeTag}): ${wmMs} ms · ${w}×${h}`;
+  }
   return cleaned;
 }
 
@@ -982,11 +1058,25 @@ function render(includeOutlines = state.showBoxes) {
     return;
   }
 
-  ensurePreviewBaseCanvas().then((baseSource) => {
+  // Fast cached paint while actively dragging a manual box (keeps 60fps even on 4K)
+  if (state.drag && state.drag.moved) {
+    const baseSrc = state.wmLevel === "none" ? state.sourceImage : (state.wmCacheCanvas || state.sourceImage);
+    const display = state.wmReveal !== "off" && state.wmRevealCacheCanvas
+      ? state.wmRevealCacheCanvas
+      : buildRedactedBaseCanvas(baseSrc);
+    paintCanvasFinal(display, includeOutlines);
+    return;
+  }
+
+  ensurePreviewBaseCanvas().then(async (baseSource) => {
     if (seq !== state.renderSeq || !state.sourceImage) return;
     let display = buildRedactedBaseCanvas(baseSource);
     if (state.wmReveal !== "off") {
-      display = buildRevealCanvas(display, state.wmReveal);
+      display = await buildRevealCanvas(display, state.wmReveal);
+      if (seq !== state.renderSeq || !state.sourceImage) return;
+      state.wmRevealCacheCanvas = display;
+    } else {
+      state.wmRevealCacheCanvas = null;
     }
     paintCanvasFinal(display, includeOutlines);
   });

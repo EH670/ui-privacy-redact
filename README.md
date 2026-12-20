@@ -49,9 +49,9 @@ pip install -e ".[synth]"
 ### 2. CLI Usage (Single File, Batch Directory, or Clipboard Auto-Redact)
 
 ```bash
-# Redact a single screenshot (--model auto-detects local models/ui_privacy_v5_n.onnx if omitted)
+# Redact a single screenshot (--model auto-detects local models/ui_privacy_v6_n.onnx if omitted)
 ui-privacy-redact \
-  --model models/ui_privacy_v5_n.onnx \
+  --model models/ui_privacy_v6_n.onnx \
   --input screenshot.png \
   --out redacted.png \
   --mode blur \
@@ -59,7 +59,7 @@ ui-privacy-redact \
 
 # Batch redact a whole directory, filtering specific categories
 ui-privacy-redact \
-  --model models/ui_privacy_v5_s.onnx \
+  --model models/ui_privacy_v6_s.onnx \
   --input ./raw_screenshots/ \
   --out ./clean_screenshots/ \
   --categories chat_sidebar,contact_list,browser_tabs \
@@ -84,13 +84,14 @@ Clipboard watcher highlights:
 
 ```python
 from PIL import Image
-from sdk import UIPrivacyDetector, redact_image
+from sdk import UIPrivacyDetector, redact_image, strip_watermark
 
-detector = UIPrivacyDetector("models/ui_privacy_v5_n.onnx")
+detector = UIPrivacyDetector("models/ui_privacy_v6_n.onnx")
 img = Image.open("screenshot.png")
 detections, elapsed_ms = detector.detect(img, conf_thresh=0.50)
 redacted = redact_image(img, detections, mode="blur", strength=16)
-redacted.save("redacted.png")
+cleaned, wm_stats = strip_watermark(redacted, level="medium")
+cleaned.save("redacted.png")
 ```
 
 ### 4. Offline Browser Demo (ONNX Runtime Web · WebGPU / WASM)
@@ -110,8 +111,8 @@ Features:
 - One-click built-in synthetic sample screenshots, drag-and-drop, or `Ctrl+V` clipboard paste
 - Instant `<1 ms` confidence threshold filtering and per-category toggles (`chat_sidebar`, `contact_list`, `project_tree`, `browser_tabs`)
 - **Click any box** to toggle redaction on/off, **drag anywhere** on the image to add a manual mask, then **Copy PNG** to clipboard or **Download PNG**
-- Optional **Hidden Watermark Defense** (`Light` / `Medium` / `Strong` strip levels) and **Reveal View** (`Contrast` / `Bitplane`) to verify invisible watermarks disappear locally
-- Load any custom exported `.onnx` weight file from disk (or pass `?model=./ui_privacy_v5_s.onnx`)
+- Optional **Hidden Watermark Defense** (`Light` / `Medium` / `Strong` zero-warp strip levels offloaded to a Web Worker for smooth 4K editing) and **Reveal View** (`Contrast` / `Bitplane`) to verify invisible watermarks disappear locally
+- Load any custom exported `.onnx` weight file from disk (or pass `?model=./ui_privacy_v6_s.onnx`)
 
 ### 5. Synthetic Data, Red-Team Benchmark & Tests
 

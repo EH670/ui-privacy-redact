@@ -125,10 +125,14 @@ class TestWatermarkStripAndReveal(unittest.TestCase):
         snr_before = peak_snr(marked)
         self.assertGreater(snr_before, 8.0)
 
+        cleaned_light, _ = strip_watermark(marked, level="light", seed=17)
         cleaned_med, _ = strip_watermark(marked, level="medium", seed=17)
         cleaned_str, _ = strip_watermark(marked, level="strong", seed=17)
-        self.assertLess(peak_snr(cleaned_med), snr_before * 0.35)
-        self.assertLess(peak_snr(cleaned_str), snr_before * 0.25)
+        # Even zero-resize `light` mode surgically notches isolated FFT peak carriers
+        self.assertEqual(cleaned_light.size, marked.size)
+        self.assertLess(peak_snr(cleaned_light), snr_before * 0.15)
+        self.assertLess(peak_snr(cleaned_med), snr_before * 0.15)
+        self.assertLess(peak_snr(cleaned_str), snr_before * 0.15)
 
     def test_reveal_modes_return_valid_rgb_images(self) -> None:
         base, _ = _make_ui_canvas(320, 240)
